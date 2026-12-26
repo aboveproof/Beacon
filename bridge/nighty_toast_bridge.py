@@ -1,64 +1,41 @@
 @nightyScript(
     name="Toast Bridge",
-    author="yuri",
-    description="Forwards Nighty notifications from a VPS to your local PC over SSE.",
-    usage="<p>toastbridge"
+    author="aboveproof",
+    description="Forwards Nighty notifications from a VPS to Beacon over SSE.",
+    usage="/toastbridge status"
 )
 def ToastBridge():
     """
-    NIGHTY REMOTE TOAST  -  server side (runs in Nighty, on your VPS)
-    -----------------------------------------------------------------
+    BEACON NIGHTY BRIDGE (runs inside Nighty on your VPS)
+    -----------------------------------------------------
 
-    The problem: a toast belongs to the machine Nighty runs on. With Nighty on a
-    VPS, the showDM toast pops up on a desktop nobody is looking at. And in web
-    mode there is no toast at all - Nighty's toast is a Qt window, and without a
-    desktop there is no window to draw.
+    Captures Nighty notifications through three paths and publishes them as
+    Server-Sent Events on /events for Beacon on your desktop:
 
-    What this script does:
+      1. showToast: wraps Nighty's runtime global so scripts (showDM, etc.)
+         forward to your PC.
+      2. Notification Center: polls __all_notifications__ so pings, ghostpings,
+         backups, and system notices work in web mode and nighty-linux-headless.
+      3. Watched channels: forwards messages sent to private channels you list
+         (for Custom Features).
 
-      1. Captures notifications through two independent paths (see below).
-      2. Runs an HTTP server inside the bot's own event loop (aiohttp.web, which
-         ships with Nighty) and publishes every notification as Server-Sent
-         Events on /events.
-      3. The local client (nighty_toast_client.pyw, on YOUR PC) connects to that
-         endpoint and draws the toast locally, in Nighty's style.
-
-    The two capture paths:
-
-      * showToast - Nighty exposes `showToast` as a runtime global, and every
-        script shares the same globals dict. Since Python resolves globals at
-        CALL time, wrapping it here intercepts the toast of every script already
-        loaded - showDM included - without editing any of them.
-        Does NOT fire in web mode.
-
-      * Notification Center - reads the `__all_notifications__` list that backs
-        Nighty's Notification Center. Catches everything: pings, ghostpings,
-        daily backup, system messages. Works in both app and web mode.
-
-    A content hash with a 20s window keeps an event from being delivered twice
-    when both paths catch it.
-
-    Why SSE instead of WebSocket: traffic is one-way (VPS -> PC), and SSE fits
-    entirely inside urllib. That keeps the local client dependency-free - just
-    Python with tkinter, which ships with the official Windows installer.
-
-    COMMANDS:
-    <p>toastbridge                  status
-    <p>toastbridge test             send a test toast
-    <p>toastbridge token            show the connection token
-    <p>toastbridge filters          list filter rules
-    <p>toastbridge block <pattern>  add a block rule
-    <p>toastbridge unblock <n|all>  remove a block rule
-    <p>toastbridge settings         show the mirrored /settings values
-    <p>toastbridge watch <id>       forward messages from a channel (Custom Features)
-    <p>toastbridge unwatch <id|all> stop watching a channel
-    <p>toastbridge reload           re-read the JSON config from disk
+    SLASH COMMANDS (Components V2):
+    /toastbridge status             Bridge status card with quick actions
+    /toastbridge test               Send a test toast to Beacon
+    /toastbridge token              Show your private connection token
+    /toastbridge filters            View and manage filter rules
+    /toastbridge block <pattern>    Add a block rule
+    /toastbridge unblock <rule>     Remove a block rule (autocomplete)
+    /toastbridge settings           Show mirrored Nighty /settings values
+    /toastbridge watch [channel_id] List or watch a channel for Custom Features
+    /toastbridge unwatch <target>   Stop watching a channel (autocomplete)
+    /toastbridge reload             Re-read toastBridge.json from disk
 
     NOTES:
-    - Configurable from the "Toast Bridge" tab.
-    - Open the chosen port on the VPS firewall (default 8787). Port 80 is
-      already used by Nighty's web version, so do not reuse it.
-    - The token is mandatory: without it the endpoint answers 401.
+    - Configurable from the "Toast Bridge" tab or /toastbridge slash commands.
+    - Open the chosen port on the VPS firewall (default 8787). Port 80 belongs
+      to Nighty's web UI.
+    - The token is required: requests without it receive HTTP 401.
     """
 
     import asyncio
@@ -899,111 +876,138 @@ def ToastBridge():
     restart()
 
     # ══════════════════════════════════════════════════════════════════════
-    # Command
+    # Components V2 Slash Commands (/toastbridge ...)
     # ══════════════════════════════════════════════════════════════════════
 
-    @bot.command(name="toastbridge", usage="[test|token|filters|settings|watch|reload]",
-                 description="Nighty Remote Toast bridge status and settings.")
-    async def cmd_toastbridge(ctx, *, args: str = ""):
+    ACCENT_INFO = 0x40A0C6
+    ACCENT_SUCCESS = 0x43B581
+    ACCENT_ERROR = 0xED4245
+
+    async def send_v2(interaction, view, private=None):
+        if private is None:
+            private = bool(getConfigData().get("private"))
+
+        if not interaction.response.is_done():
+            return await interaction.response.send_message(
+                view=view,
+                ephemeral=private
+            )
+
+        deferred = (
+            interaction.response.type
+            == discord_bot.InteractionResponseType.deferred_channel_message
+        )
+        if deferred and not interaction.extras.get("v2_placeholder_used"):
+            interaction.extras["v2_placeholder_used"] = True
+            return await interaction.edit_original_response(view=view)
+
+        return await interaction.followup.send(view=view, ephemeral=private)
+
+    def _avatar_url():
         try:
-            await ctx.message.delete()
+            avatar = getattr(bot.user, "display_avatar", None) or getattr(bot.user, "avatar", None)
+            if avatar is not None and getattr(avatar, "url", None):
+                return str(avatar.url)
         except Exception:
             pass
+        return None
 
-        action = (args or "").strip()
-        lowered = action.lower()
+    def _make_card_view(title, body, accent=ACCENT_INFO, buttons=None):
+        class CardView(discord_bot.ui.LayoutView):
+            def __init__(self):
+                super().__init__(timeout=300)
+                c = discord_bot.ui.Container(accent_color=accent)
+                thumb = _avatar_url()
+                if thumb:
+                    c.add_item(
+                        discord_bot.ui.Section(
+                            discord_bot.ui.TextDisplay(f"## {title}\n{body}"),
+                            accessory=discord_bot.ui.Thumbnail(thumb)
+                        )
+                    )
+                else:
+                    c.add_item(discord_bot.ui.TextDisplay(f"## {title}\n{body}"))
+                if buttons:
+                    c.add_item(discord_bot.ui.Separator())
+                    c.add_item(discord_bot.ui.ActionRow(*buttons))
+                self.add_item(c)
+        return CardView()
 
-        if lowered == "test":
+    class StatusView(discord_bot.ui.LayoutView):
+        def __init__(self):
+            super().__init__(timeout=300)
+            self.notice = ""
+            self.render()
+
+        def _body(self):
+            serving = STATE.get("serving")
+            s = STATE.get("settings") or {}
+            where = f"`{serving[0]}:{serving[1]}`" if serving else "`not started`"
+            lines = [
+                f"**Bridge:** {'Online' if CFG.get('enabled') else 'Disabled'} on {where}",
+                f"**Clients:** `{len(STATE['clients'])}` | **Events:** `{STATE['seq']}` | **Blocked:** `{STATE['blocked']}`",
+                f"**showToast:** {'On' if CFG.get('intercept') else 'Off'} | **Center:** {'On' if CFG.get('capture_center') else 'Off'} (`{STATE['center_total']}` via `{STATE.get('center_source') or '-'}`)",
+                f"**Watched channels:** `{len(watched_ids())}` (`{STATE['channel_total']}` forwarded)",
+                f"**Follow /settings:** {'On' if CFG.get('follow_nighty_settings') else 'Off'} (side=`{s.get('side') or 'default'}`, dur=`{s.get('duration_ms') or 'default'}`)",
+            ]
+            if STATE.get("error"):
+                lines.append(f"**Server error:** `{STATE['error']}`")
+            if STATE.get("center_error"):
+                lines.append(f"**Center error:** `{STATE['center_error']}`")
+            if self.notice:
+                lines.append(f"\n> {self.notice}")
+            return "\n".join(lines)
+
+        def render(self):
+            self.clear_items()
+            refresh_btn = discord_bot.ui.Button(
+                label="Refresh",
+                style=discord_bot.ButtonStyle.secondary
+            )
+            test_btn = discord_bot.ui.Button(
+                label="Send Test",
+                style=discord_bot.ButtonStyle.success
+            )
+            reload_btn = discord_bot.ui.Button(
+                label="Reload Config",
+                style=discord_bot.ButtonStyle.primary
+            )
+            refresh_btn.callback = self.on_refresh
+            test_btn.callback = self.on_test
+            reload_btn.callback = self.on_reload
+
+            container = discord_bot.ui.Container(accent_color=ACCENT_INFO)
+            thumb = _avatar_url()
+            header = f"## Beacon Toast Bridge\n{self._body()}"
+            if thumb:
+                container.add_item(
+                    discord_bot.ui.Section(
+                        discord_bot.ui.TextDisplay(header),
+                        accessory=discord_bot.ui.Thumbnail(thumb)
+                    )
+                )
+            else:
+                container.add_item(discord_bot.ui.TextDisplay(header))
+            container.add_item(discord_bot.ui.Separator())
+            container.add_item(discord_bot.ui.ActionRow(refresh_btn, test_btn, reload_btn))
+            self.add_item(container)
+
+        async def on_refresh(self, interaction):
+            self.notice = "Status refreshed."
+            self.render()
+            await interaction.response.edit_message(view=self)
+
+        async def on_test(self, interaction):
             remoteToast(
-                text="If you are reading this on your PC, the bridge works.",
-                title="Nighty Remote Toast",
+                text="Toast Bridge connected and forwarding to Beacon.",
+                title="Beacon Test",
                 type_="SUCCESS",
             )
-            await ctx.send("```\nTest toast sent.\n```")
-            return
+            self.notice = f"Sent test toast to {len(STATE['clients'])} client(s)."
+            self.render()
+            await interaction.response.edit_message(view=self)
 
-        if lowered == "token":
-            await ctx.send(f"```\ntoken: {CFG.get('token')}\n```")
-            return
-
-        filters = CFG.setdefault("filters", dict(DEFAULTS["filters"]))
-
-        if lowered.startswith("block "):
-            pattern = action[6:].strip()
-            if pattern:
-                filters.setdefault("block", []).append(pattern)
-                save_config(CFG)
-                await ctx.send(f"```\nblocked: {pattern}\n```")
-            return
-
-        if lowered.startswith("unblock"):
-            target = lowered[7:].strip()
-            rules = filters.setdefault("block", [])
-            if target == "all":
-                rules.clear()
-                save_config(CFG)
-                await ctx.send("```\nblock list cleared.\n```")
-            elif target.isdigit() and 1 <= int(target) <= len(rules):
-                removed = rules.pop(int(target) - 1)
-                save_config(CFG)
-                await ctx.send(f"```\nremoved: {removed}\n```")
-            else:
-                await ctx.send("```\nusage: <p>toastbridge unblock <number|all>\n```")
-            return
-
-        if lowered == "filters":
-            lines = ["=== FILTERS ===", "",
-                     "Patterns match against 'title | text' (the Notification",
-                     "Center format), so you can copy a line from there.",
-                     f"regex: {'ON' if filters.get('regex') else 'off'}", "", "BLOCK:"]
-            blocked = filters.get("block") or []
-            lines += [f"  {i}. {p}" for i, p in enumerate(blocked, 1)] or ["  (empty)"]
-            only = filters.get("only_allow") or []
-            lines += ["", "ONLY ALLOW:"]
-            lines += [f"  {i}. {p}" for i, p in enumerate(only, 1)] or ["  (empty - everything passes)"]
-            lines += ["", f"blocked so far: {STATE['blocked']}",
-                      "", "<p>toastbridge block <pattern>",
-                      "<p>toastbridge unblock <number|all>"]
-            await ctx.send("```\n" + "\n".join(lines) + "\n```")
-            return
-
-        if lowered.startswith("watch"):
-            target = action[5:].strip()
-            channels = CFG.setdefault("watch_channels", [])
-            if not target:
-                lines = ["=== WATCHED CHANNELS ===", ""]
-                lines += [f"  {c}" for c in channels] or ["  (none)"]
-                lines += ["", f"forwarded from channels: {STATE['channel_total']}",
-                          "",
-                          "Give a Custom Feature a 'Send Message' action pointing",
-                          "at a private channel, then run:",
-                          "  <p>toastbridge watch <channel id>"]
-                await ctx.send("```\n" + "\n".join(lines) + "\n```")
-                return
-            if not target.isdigit():
-                await ctx.send("```\nusage: <p>toastbridge watch <channel id>\n```")
-                return
-            if target not in [str(c) for c in channels]:
-                channels.append(target)
-                save_config(CFG)
-                install_listener()
-            await ctx.send(f"```\nwatching channel {target}\n```")
-            return
-
-        if lowered.startswith("unwatch"):
-            target = lowered[7:].strip()
-            channels = CFG.setdefault("watch_channels", [])
-            if target == "all":
-                channels.clear()
-            else:
-                CFG["watch_channels"] = [c for c in channels if str(c) != target]
-            save_config(CFG)
-            install_listener()
-            await ctx.send("```\nwatch list updated.\n```")
-            return
-
-        if lowered == "reload":
-            # Lets you edit toastBridge.json by hand without reloading the script.
+        async def on_reload(self, interaction):
             before = (CFG.get("host"), CFG.get("port"))
             fresh = load_config()
             CFG.clear()
@@ -1013,62 +1017,342 @@ def ToastBridge():
             install_listener()
             if (CFG.get("host"), CFG.get("port")) != before:
                 restart()
-                await ctx.send("```\nconfig reloaded. host/port changed: server restarted.\n```")
+                self.notice = "Config reloaded and server restarted."
             else:
-                await ctx.send("```\nconfig reloaded from disk.\n```")
-            return
+                self.notice = "Config reloaded from disk."
+            self.render()
+            await interaction.response.edit_message(view=self)
 
-        if lowered == "settings":
+    class TokenView(discord_bot.ui.LayoutView):
+        def __init__(self):
+            super().__init__(timeout=180)
+            self.notice = ""
+            self.render()
+
+        def render(self):
+            self.clear_items()
+            regen_btn = discord_bot.ui.Button(
+                label="Regenerate Token",
+                style=discord_bot.ButtonStyle.danger
+            )
+            regen_btn.callback = self.on_regen
+
+            body = (
+                f"Paste this token into Beacon under **Bridges**.\n"
+                f"```\n{CFG.get('token')}\n```"
+            )
+            if self.notice:
+                body += f"\n> {self.notice}"
+
+            container = discord_bot.ui.Container(accent_color=ACCENT_INFO)
+            container.add_item(discord_bot.ui.TextDisplay(f"## Bridge Token\n{body}"))
+            container.add_item(discord_bot.ui.Separator())
+            container.add_item(discord_bot.ui.ActionRow(regen_btn))
+            self.add_item(container)
+
+        async def on_regen(self, interaction):
+            CFG["token"] = secrets.token_urlsafe(24)
+            save_config(CFG)
+            self.notice = "Generated new token. Update your Beacon bridge profile."
+            self.render()
+            await interaction.response.edit_message(view=self)
+
+    class FiltersView(discord_bot.ui.LayoutView):
+        def __init__(self):
+            super().__init__(timeout=300)
+            self.notice = ""
+            self.render()
+
+        def render(self):
+            self.clear_items()
+            filters = CFG.setdefault("filters", dict(DEFAULTS["filters"]))
+            blocked = filters.get("block") or []
+            only = filters.get("only_allow") or []
+
+            block_lines = "\n".join(f"`{i}.` `{p}`" for i, p in enumerate(blocked, 1)) or "_None_"
+            allow_lines = "\n".join(f"`{i}.` `{p}`" for i, p in enumerate(only, 1)) or "_All events pass_"
+
+            body = (
+                f"Patterns match against `title | text`.\n"
+                f"**Regex:** `{'ON' if filters.get('regex') else 'OFF'}` | **Blocked count:** `{STATE['blocked']}`\n\n"
+                f"**Block List**\n{block_lines}\n\n"
+                f"**Only Allow**\n{allow_lines}"
+            )
+            if self.notice:
+                body += f"\n\n> {self.notice}"
+
+            regex_btn = discord_bot.ui.Button(
+                label=f"Regex: {'ON' if filters.get('regex') else 'OFF'}",
+                style=discord_bot.ButtonStyle.secondary
+            )
+            clear_btn = discord_bot.ui.Button(
+                label="Clear Block List",
+                style=discord_bot.ButtonStyle.danger,
+                disabled=len(blocked) == 0
+            )
+            regex_btn.callback = self.on_toggle_regex
+            clear_btn.callback = self.on_clear
+
+            container = discord_bot.ui.Container(accent_color=ACCENT_INFO)
+            container.add_item(discord_bot.ui.TextDisplay(f"## Toast Bridge Filters\n{body}"))
+            container.add_item(discord_bot.ui.Separator())
+            container.add_item(discord_bot.ui.ActionRow(regex_btn, clear_btn))
+            self.add_item(container)
+
+        async def on_toggle_regex(self, interaction):
+            filters = CFG.setdefault("filters", dict(DEFAULTS["filters"]))
+            filters["regex"] = not bool(filters.get("regex"))
+            save_config(CFG)
+            self.notice = f"Regex set to {'ON' if filters['regex'] else 'OFF'}."
+            self.render()
+            await interaction.response.edit_message(view=self)
+
+        async def on_clear(self, interaction):
+            filters = CFG.setdefault("filters", dict(DEFAULTS["filters"]))
+            filters["block"] = []
+            save_config(CFG)
+            self.notice = "Cleared block list."
+            self.render()
+            await interaction.response.edit_message(view=self)
+
+    class SettingsMirrorView(discord_bot.ui.LayoutView):
+        def __init__(self):
+            super().__init__(timeout=300)
+            self.notice = ""
+            self.render()
+
+        def render(self):
+            self.clear_items()
             check_settings(force=True)
             s = STATE.get("settings") or {}
             events = s.get("events") or {}
             on = [k for k, v in events.items() if v]
             off = [k for k, v in events.items() if not v]
-            lines = [
-                "=== NIGHTY SETTINGS (mirrored) ===",
-                f"toast enabled ....... {'YES' if s.get('enabled') else 'no'}",
-                f"side ................ {s.get('side') or '(default)'}",
-                f"duration_ms ......... {s.get('duration_ms') or '(default)'}",
-                f"image_url ........... {s.get('image_url') or '(default)'}",
-                f"title ............... {s.get('title') or '-'}",
-                "",
-                f"events ON ........... {', '.join(on) or '-'}",
-                f"events OFF .......... {', '.join(off) or '-'}",
-                "",
-                "Change them with /settings toastsettings and",
-                "/settings toastnotifications; the local client follows",
-                "on its own within 4 seconds.",
-            ]
-            await ctx.send("```\n" + "\n".join(lines) + "\n```")
-            return
 
-        serving = STATE.get("serving")
-        s = STATE.get("settings") or {}
-        lines = [
-            "=== NIGHTY REMOTE TOAST ===",
-            f"enabled ............. {'YES' if CFG.get('enabled') else 'no'}",
-            f"serving on .......... {('%s:%s' % serving) if serving else 'not started'}",
-            f"error ............... {STATE.get('error') or '-'}",
-            f"connected clients ... {len(STATE['clients'])}",
-            f"events sent ......... {STATE['seq']}",
-            f"blocked by filter ... {STATE['blocked']}",
-            "",
-            f"capture showToast ... {'YES' if CFG.get('intercept') else 'no'}",
-            f"capture center ...... {'YES' if CFG.get('capture_center') else 'no'}"
-            f"  ({STATE['center_total']} captured, via {STATE.get('center_source') or '-'})",
-            f"center error ........ {STATE.get('center_error') or '-'}",
-            f"watched channels .... {len(watched_ids())}"
-            f"  ({STATE['channel_total']} forwarded)",
-            "",
-            f"mirror on VPS ....... {'YES' if CFG.get('mirror_locally') else 'no'}",
-            f"follow /settings .... {'YES' if CFG.get('follow_nighty_settings') else 'no'}"
-            f"  (side={s.get('side') or 'default'}, dur={s.get('duration_ms') or 'default'})",
-            "",
-            "<p>toastbridge token | test | filters | settings | reload",
-            "<p>toastbridge block <pattern> | unblock <number|all>",
-            "<p>toastbridge watch <channel id> | unwatch <id|all>",
-        ]
-        await ctx.send("```\n" + "\n".join(lines) + "\n```")
+            body = (
+                f"**Toast enabled:** `{'YES' if s.get('enabled') else 'NO'}`\n"
+                f"**Side:** `{s.get('side') or 'default'}` | **Duration:** `{s.get('duration_ms') or 'default'}`\n"
+                f"**Image URL:** `{s.get('image_url') or 'default'}`\n"
+                f"**Events ON:** {', '.join(f'`{k}`' for k in on) or '_None_'}\n"
+                f"**Events OFF:** {', '.join(f'`{k}`' for k in off) or '_None_'}"
+            )
+            if self.notice:
+                body += f"\n\n> {self.notice}"
+
+            sync_btn = discord_bot.ui.Button(
+                label="Re-read & Broadcast",
+                style=discord_bot.ButtonStyle.primary
+            )
+            sync_btn.callback = self.on_sync
+
+            container = discord_bot.ui.Container(accent_color=ACCENT_INFO)
+            container.add_item(discord_bot.ui.TextDisplay(f"## Mirrored Nighty Settings\n{body}"))
+            container.add_item(discord_bot.ui.Separator())
+            container.add_item(discord_bot.ui.ActionRow(sync_btn))
+            self.add_item(container)
+
+        async def on_sync(self, interaction):
+            check_settings(force=True)
+            broadcast_config()
+            self.notice = "Re-read notifications.json and pushed config to Beacon."
+            self.render()
+            await interaction.response.edit_message(view=self)
+
+    @slashCommand(
+        name="status",
+        description="Show Toast Bridge status and quick actions",
+        group="toastbridge",
+        group_description="Beacon Nighty Toast Bridge controls"
+    )
+    async def slash_tb_status(interaction: discord_bot.Interaction):
+        await send_v2(interaction, StatusView())
+
+    @slashCommand(
+        name="test",
+        description="Send a test toast to connected Beacon clients",
+        group="toastbridge"
+    )
+    async def slash_tb_test(interaction: discord_bot.Interaction):
+        remoteToast(
+            text="Toast Bridge connected and forwarding to Beacon.",
+            title="Beacon Test",
+            type_="SUCCESS",
+        )
+        view = _make_card_view(
+            "Test Toast Sent",
+            f"Delivered to `{len(STATE['clients'])}` connected client(s).",
+            accent=ACCENT_SUCCESS,
+        )
+        await send_v2(interaction, view)
+
+    @slashCommand(
+        name="token",
+        description="Show your private Beacon connection token",
+        group="toastbridge"
+    )
+    async def slash_tb_token(interaction: discord_bot.Interaction):
+        await send_v2(interaction, TokenView(), private=True)
+
+    @slashCommand(
+        name="filters",
+        description="View and manage Toast Bridge filter rules",
+        group="toastbridge"
+    )
+    async def slash_tb_filters(interaction: discord_bot.Interaction):
+        await send_v2(interaction, FiltersView())
+
+    @slashCommand(
+        name="block",
+        description="Add a filter pattern to block matching toasts",
+        group="toastbridge"
+    )
+    @app_commands.describe(pattern="Text or regex matched against 'title | text'")
+    async def slash_tb_block(interaction: discord_bot.Interaction, pattern: str):
+        cleaned = pattern.strip()
+        if not cleaned:
+            await send_v2(
+                interaction,
+                _make_card_view("Invalid Pattern", "Provide a non-empty pattern.", accent=ACCENT_ERROR),
+                private=True,
+            )
+            return
+        filters = CFG.setdefault("filters", dict(DEFAULTS["filters"]))
+        rules = filters.setdefault("block", [])
+        if cleaned not in rules:
+            rules.append(cleaned)
+            save_config(CFG)
+        await send_v2(
+            interaction,
+            _make_card_view("Block Rule Added", f"Blocking `{cleaned}`.", accent=ACCENT_SUCCESS),
+        )
+
+    @slashCommand(
+        name="unblock",
+        description="Remove a block rule or clear all block rules",
+        group="toastbridge"
+    )
+    @app_commands.describe(rule="Rule to remove, or 'all' to clear")
+    async def slash_tb_unblock(interaction: discord_bot.Interaction, rule: str):
+        filters = CFG.setdefault("filters", dict(DEFAULTS["filters"]))
+        rules = filters.setdefault("block", [])
+        target = rule.strip()
+        if target.lower() == "all":
+            rules.clear()
+            save_config(CFG)
+            msg = "Cleared all block rules."
+        elif target in rules:
+            rules.remove(target)
+            save_config(CFG)
+            msg = f"Removed `{target}`."
+        elif target.isdigit() and 1 <= int(target) <= len(rules):
+            removed = rules.pop(int(target) - 1)
+            save_config(CFG)
+            msg = f"Removed `{removed}`."
+        else:
+            await send_v2(
+                interaction,
+                _make_card_view("Rule Not Found", f"No block rule matches `{target}`.", accent=ACCENT_ERROR),
+                private=True,
+            )
+            return
+        await send_v2(interaction, _make_card_view("Block List Updated", msg, accent=ACCENT_SUCCESS))
+
+    @slash_tb_unblock.autocomplete("rule")
+    async def slash_tb_unblock_ac(interaction: discord_bot.Interaction, current: str):
+        query = current.casefold()
+        rules = (CFG.get("filters") or {}).get("block") or []
+        choices = [app_commands.Choice(name="all (clear all rules)", value="all")] if "all".startswith(query) or not query else []
+        for r in rules:
+            if query in r.casefold():
+                choices.append(app_commands.Choice(name=r[:100], value=r[:100]))
+        return choices[:25]
+
+    @slashCommand(
+        name="watch",
+        description="List watched channels or add a channel for Custom Features",
+        group="toastbridge"
+    )
+    @app_commands.describe(channel_id="Discord channel ID to watch (omit to list)")
+    async def slash_tb_watch(interaction: discord_bot.Interaction, channel_id: str = ""):
+        channels = CFG.setdefault("watch_channels", [])
+        target = channel_id.strip()
+        if not target:
+            listed = "\n".join(f"- `{c}`" for c in channels) or "_None_"
+            body = f"**Forwarded from channels:** `{STATE['channel_total']}`\n\n{listed}"
+            await send_v2(interaction, _make_card_view("Watched Channels", body))
+            return
+        if not target.isdigit():
+            await send_v2(
+                interaction,
+                _make_card_view("Invalid Channel ID", "Channel IDs contain digits only.", accent=ACCENT_ERROR),
+                private=True,
+            )
+            return
+        if target not in [str(c) for c in channels]:
+            channels.append(target)
+            save_config(CFG)
+            install_listener()
+        await send_v2(
+            interaction,
+            _make_card_view("Channel Watched", f"Forwarding messages from `{target}`.", accent=ACCENT_SUCCESS),
+        )
+
+    @slashCommand(
+        name="unwatch",
+        description="Stop watching a channel or clear all watched channels",
+        group="toastbridge"
+    )
+    @app_commands.describe(target="Channel ID to remove, or 'all'")
+    async def slash_tb_unwatch(interaction: discord_bot.Interaction, target: str):
+        cleaned = target.strip()
+        channels = CFG.setdefault("watch_channels", [])
+        if cleaned.lower() == "all":
+            channels.clear()
+            msg = "Cleared all watched channels."
+        else:
+            CFG["watch_channels"] = [c for c in channels if str(c) != cleaned]
+            msg = f"Stopped watching `{cleaned}`."
+        save_config(CFG)
+        install_listener()
+        await send_v2(interaction, _make_card_view("Watch List Updated", msg, accent=ACCENT_SUCCESS))
+
+    @slash_tb_unwatch.autocomplete("target")
+    async def slash_tb_unwatch_ac(interaction: discord_bot.Interaction, current: str):
+        query = current.casefold()
+        channels = [str(c) for c in (CFG.get("watch_channels") or [])]
+        choices = [app_commands.Choice(name="all (clear all channels)", value="all")] if "all".startswith(query) or not query else []
+        for c in channels:
+            if query in c.casefold():
+                choices.append(app_commands.Choice(name=c, value=c))
+        return choices[:25]
+
+    @slashCommand(
+        name="settings",
+        description="Show mirrored Nighty /settings toast values",
+        group="toastbridge"
+    )
+    async def slash_tb_settings(interaction: discord_bot.Interaction):
+        await send_v2(interaction, SettingsMirrorView())
+
+    @slashCommand(
+        name="reload",
+        description="Re-read toastBridge.json from disk",
+        group="toastbridge"
+    )
+    async def slash_tb_reload(interaction: discord_bot.Interaction):
+        before = (CFG.get("host"), CFG.get("port"))
+        fresh = load_config()
+        CFG.clear()
+        CFG.update(fresh)
+        check_settings(force=True)
+        broadcast_config()
+        install_listener()
+        if (CFG.get("host"), CFG.get("port")) != before:
+            restart()
+            msg = "Config reloaded. Host or port changed; server restarted."
+        else:
+            msg = "Config reloaded from disk."
+        await send_v2(interaction, _make_card_view("Config Reloaded", msg, accent=ACCENT_SUCCESS))
 
     # ══════════════════════════════════════════════════════════════════════
     # Tab

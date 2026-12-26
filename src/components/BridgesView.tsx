@@ -346,7 +346,7 @@ export function BridgesView({
                 type="password"
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
-                placeholder="Token from <p>toastbridge token"
+                placeholder="Token from /toastbridge token"
                 className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#111726] border border-white/[0.08] text-xs text-zinc-100 font-mono placeholder:text-zinc-500 focus:outline-none focus:border-[#40A0C6]/60"
               />
               <button
@@ -405,7 +405,7 @@ export function BridgesView({
               <code className="font-mono text-zinc-200">data/scripts</code> and enable it in the Nighty Scripts tab.
             </li>
             <li>
-              Run <code className="font-mono text-zinc-200">&lt;p&gt;toastbridge token</code> in Discord or open the Toast Bridge tab in Nighty to copy your token.
+              Run <code className="font-mono text-zinc-200">/toastbridge token</code> in Discord or open the Toast Bridge tab in Nighty to copy your token.
             </li>
             <li>
               Allow TCP port <code className="font-mono text-zinc-200">8787</code> on your VPS firewall (or forward it in{" "}

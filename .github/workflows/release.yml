@@ -25,7 +25,7 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       release_title: ${{ steps.meta.outputs.release_title }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -71,7 +71,7 @@ jobs:
 
           ${STAGE_LINE}
 
-          Desktop notification client for Nighty Remote Toast on Windows, Linux, and macOS. Connects to \`nighty_toast_bridge.py\` over SSE, renders Nighty-style desktop toasts, and opens Discord messages on click.
+          Desktop notification client for Nighty Remote Toast on Windows, Linux, and macOS. Connects to \`nighty_toast_bridge.py\` over SSE, renders Nighty-style desktop toasts, and opens Discord messages on click. GPL-3.0.
 
           ### Changes
           ${RAW_COMMITS}
@@ -112,7 +112,7 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - uses: actions/setup-node@v4
         with:
@@ -153,7 +153,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Upload bridge script and compute SHA256SUMS.txt
         env:

@@ -1,8 +1,9 @@
 {
   "name": "beacon",
   "version": "0.1.0",
+  "license": "GPL-3.0-only",
   "private": true,
-  "description": "Universal remote toast & VPS command center for desktop",
+  "description": "Desktop notification client for Nighty Remote Toast",
   "type": "module",
   "scripts": {
     "dev": "vite",

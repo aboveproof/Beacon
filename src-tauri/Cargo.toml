@@ -3,7 +3,7 @@ name = "beacon"
 version = "0.1.0"
 description = "Desktop notification client for Nighty Remote Toast"
 authors = ["aboveproof"]
-license = "MIT"
+license = "GPL-3.0-only"
 edition = "2021"
 
 [lib]
