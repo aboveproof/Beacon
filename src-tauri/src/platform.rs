@@ -245,7 +245,29 @@ pub fn set_autostart(enable: bool) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn set_autostart(enable: bool) -> Result<(), String> {
+    let autostart_dir = dirs::config_dir()
+        .ok_or_else(|| "Could not resolve XDG config directory".to_string())?
+        .join("autostart");
+    let desktop_file = autostart_dir.join("beacon.desktop");
+
+    if enable {
+        std::fs::create_dir_all(&autostart_dir).map_err(|e| e.to_string())?;
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let exe_str = exe.to_string_lossy();
+        let entry = format!(
+            "[Desktop Entry]\nType=Application\nName=Beacon\nComment=Nighty Remote Toast desktop client\nExec=\"{}\" --boot\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+            exe_str
+        );
+        std::fs::write(&desktop_file, entry).map_err(|e| e.to_string())?;
+    } else if desktop_file.exists() {
+        let _ = std::fs::remove_file(&desktop_file);
+    }
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn set_autostart(_enable: bool) -> Result<(), String> {
     Ok(())
 }

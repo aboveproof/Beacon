@@ -1,0 +1,19 @@
+[package]
+name = "beacon-cli"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "Headless CLI and daemon client for Nighty Remote Toast"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "process"] }
+reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls"] }
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+
+[profile.release]
+opt-level = 2
+lto = true
+strip = "symbols"

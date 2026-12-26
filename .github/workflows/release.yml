@@ -71,7 +71,7 @@ jobs:
 
           ${STAGE_LINE}
 
-          Desktop notification client for Nighty Remote Toast on Windows, Linux, and macOS. Connects to \`nighty_toast_bridge.py\` over SSE, renders Nighty-style desktop toasts, and opens Discord messages on click. GPL-3.0.
+          Desktop and headless notification client for Nighty Remote Toast on Windows, Linux, and macOS. Connects to \`nighty_toast_bridge.py\` over SSE, renders Nighty-style desktop toasts, and opens Discord messages on click. GPL-3.0.
 
           ### Changes
           ${RAW_COMMITS}
@@ -82,7 +82,8 @@ jobs:
           | Platform | File | Notes |
           | :--- | :--- | :--- |
           | **Windows x64** | \`Beacon_${VERSION}_x64-setup.exe\` | NSIS installer with WebView2 support. |
-          | **Linux x64** | \`Beacon_${VERSION}_amd64.AppImage\`, \`.deb\` | Portable AppImage and Debian package. |
+          | **Linux Desktop (x64)** | \`Beacon_${VERSION}_amd64.AppImage\`, \`.deb\`, \`.rpm\` | Ubuntu, Debian, Fedora, Arch, openSUSE, and other desktop distros. |
+          | **Linux Headless (x64 / ARM64)** | \`beacon-cli-linux-x86_64\`, \`beacon-cli-linux-aarch64\` | Zero-GUI binary for headless Ubuntu, Debian, Fedora, Arch, Alpine, Raspberry Pi, and Docker. |
           | **macOS** | \`Beacon_${VERSION}_*.dmg\` | Drag \`Beacon.app\` into Applications. |
           | **Nighty Script** | \`nighty_toast_bridge.py\` | Copy into \`data/scripts\` on your Nighty VPS or \`nighty-linux-headless\` host. |
           EOF
@@ -104,7 +105,7 @@ jobs:
           - platform: windows-latest
             args: "--bundles nsis"
           - platform: ubuntu-22.04
-            args: "--bundles appimage,deb"
+            args: "--bundles appimage,deb,rpm"
           - platform: macos-latest
             args: "--bundles dmg"
 
@@ -131,7 +132,7 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf rpm
 
       - name: Install frontend dependencies
         run: npm ci
@@ -147,8 +148,49 @@ jobs:
           prerelease: false
           args: ${{ matrix.args }}
 
+  publish-cli:
+    needs: prepare-release
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: cli -> target
+          shared-key: beacon-cli-release
+          cache-on-failure: true
+
+      - name: Install ARM64 cross-linker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu
+
+      - name: Build headless Linux x86_64 and aarch64 binaries
+        working-directory: cli
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: |
+          cargo build --release --target x86_64-unknown-linux-gnu
+          cargo build --release --target aarch64-unknown-linux-gnu
+          cp target/x86_64-unknown-linux-gnu/release/beacon-cli ../beacon-cli-linux-x86_64
+          cp target/aarch64-unknown-linux-gnu/release/beacon-cli ../beacon-cli-linux-aarch64
+
+      - name: Upload headless Linux CLI binaries
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release upload "$TAG" beacon-cli-linux-x86_64 beacon-cli-linux-aarch64 --repo "$REPO" --clobber
+
   publish-checksums:
-    needs: [prepare-release, publish-tauri]
+    needs: [prepare-release, publish-tauri, publish-cli]
     runs-on: ubuntu-latest
     permissions:
       contents: write

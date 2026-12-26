@@ -1,0 +1,14 @@
+[Unit]
+Description=Beacon Headless Client for Nighty Remote Toast
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/beacon-cli.env
+ExecStart=/usr/local/bin/beacon-cli
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

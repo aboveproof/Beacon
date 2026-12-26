@@ -54,9 +54,14 @@ GitHub Actions builds installers for Windows, Linux, and macOS on each push to `
       <td>NSIS installer with WebView2 support and optional startup launch.</td>
     </tr>
     <tr>
-      <td><strong>Linux x64</strong></td>
-      <td><code>Beacon_*_amd64.AppImage</code>, <code>.deb</code></td>
-      <td>Portable AppImage and Debian package.</td>
+      <td><strong>Linux Desktop (x64)</strong></td>
+      <td><code>Beacon_*_amd64.AppImage</code>, <code>.deb</code>, <code>.rpm</code></td>
+      <td>Ubuntu, Debian, Fedora, Arch, openSUSE, and other desktop distros.</td>
+    </tr>
+    <tr>
+      <td><strong>Linux Headless (x64 / ARM64)</strong></td>
+      <td><code>beacon-cli-linux-x86_64</code>, <code>beacon-cli-linux-aarch64</code></td>
+      <td>Zero-GUI binary for headless Ubuntu, Debian, Fedora, Arch, Alpine, Raspberry Pi, and Docker.</td>
     </tr>
     <tr>
       <td><strong>macOS</strong></td>
@@ -176,11 +181,50 @@ flowchart LR
 
 ---
 
-## Headless Linux
+## Headless Linux & Distro Support
+
+Beacon runs across desktop and headless Linux environments:
+
+| Environment | Package / Binary | Supported Distros |
+| :--- | :--- | :--- |
+| **Desktop (Debian family)** | `.deb` | Ubuntu, Debian, Linux Mint, Pop!\_OS, Kali |
+| **Desktop (RPM family)** | `.rpm` | Fedora, RHEL, Rocky, AlmaLinux, openSUSE |
+| **Desktop (Universal)** | `.AppImage` | Arch, CachyOS, EndeavourOS, NixOS, Gentoo, Void |
+| **Headless / Minimal WM** | `beacon-cli` (`x86_64`, `aarch64`) | Headless Ubuntu/Debian/Fedora/Arch/Alpine, Raspberry Pi, Docker, SSH, Sway/Hyprland/i3 (`--notify-send`) |
+
+Install `beacon-cli` (and auto-install `nighty_toast_bridge.py` if `nighty-linux-headless` is present):
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/aboveproof/Beacon/main/scripts/install-linux.sh)
+```
+
+Run in a terminal, pipe NDJSON (`--json`), or forward to `notify-send` (`--notify-send`):
+
+```bash
+beacon-cli --host YOUR_VPS_IP --port 8787 --token YOUR_TOKEN
+beacon-cli --host YOUR_VPS_IP --token YOUR_TOKEN --json
+beacon-cli --host YOUR_VPS_IP --token YOUR_TOKEN --notify-send
+```
 
 <details>
-<summary><strong>Using Beacon with nighty-linux-headless</strong></summary>
+<summary><strong>Headless systemd service &amp; nighty-linux-headless Docker setup</strong></summary>
 <br />
+
+Run `beacon-cli` as a background `systemd` user service using [`linux/beacon-cli.service`](linux/beacon-cli.service):
+
+```bash
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/beacon-cli.env <<'EOF'
+BEACON_HOST=YOUR_VPS_IP
+BEACON_PORT=8787
+BEACON_SCHEME=http
+BEACON_TOKEN=YOUR_TOKEN
+EOF
+chmod 600 ~/.config/beacon-cli.env
+cp linux/beacon-cli.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now beacon-cli.service
+```
 
 In [nighty-linux-headless](https://github.com/glowxx/nighty-linux-headless), Nighty runs without a renderable desktop and disables local Qt toasts. `nighty_toast_bridge.py` captures Notification Center entries (`__all_notifications__`) and watched channels so pings, backups, and Custom Features reach your desktop.
 

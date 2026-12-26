@@ -482,8 +482,8 @@ export function SettingsView({
               </div>
             )}
             <ToggleRow
-              label="Start With Windows"
-              description="Launch Beacon minimized to the system tray when you sign in."
+              label="Start on Login"
+              description="Launch Beacon minimized to the system tray on Windows or Linux desktop login."
               checked={behavior.autostart}
               onChange={(v) => void patchBehavior({ autostart: v })}
             />

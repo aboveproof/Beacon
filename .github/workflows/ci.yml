@@ -51,6 +51,9 @@ jobs:
         run: |
           npm ci
           npm run build
-      - name: Cargo check
+      - name: Cargo check (desktop)
         working-directory: src-tauri
+        run: cargo check
+      - name: Cargo check (headless CLI)
+        working-directory: cli
         run: cargo check
