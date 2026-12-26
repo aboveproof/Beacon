@@ -184,41 +184,41 @@ export function BridgesView({
   const statusFor = (id: string) => statuses.find((s) => s.id === id);
 
   return (
-    <div className="flex flex-col h-full overflow-y-auto">
-      <div className="px-6 py-4 border-b border-white/[0.07]">
-        <h1 className="text-lg font-semibold tracking-tight text-white">
-          Nighty Bridges
-        </h1>
-        <p className="text-xs text-zinc-500 mt-0.5">
-          Connect Beacon to nighty_toast_bridge.py running on your Nighty VPS or headless Linux host.
-        </p>
-      </div>
+    <div className="h-full overflow-y-auto p-6">
+      <div className="max-w-4xl mx-auto space-y-5">
+        <div>
+          <h1 className="text-[22px] font-bold tracking-tight text-white">
+            Nighty <span className="text-[#40A0C6]">Bridges</span>
+          </h1>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Connect to nighty_toast_bridge.py over a VPS IP, LAN address, or HTTPS domain.
+          </p>
+        </div>
 
-      <div className="p-6 space-y-6 max-w-3xl">
         {feedback && (
-          <div className="rounded-lg bg-[#40A0C6]/10 border border-[#40A0C6]/30 px-3.5 py-2 text-xs text-[#8fd4ee]">
+          <div className="rounded-xl bg-[#2196f3]/15 border border-[#40A0C6]/35 px-4 py-2.5 text-xs text-sky-200">
             {feedback}
           </div>
         )}
 
-        {/* Active bridges */}
-        <section className="rounded-xl bg-[#0b101b] border border-white/[0.08] p-5">
-          <div className="flex items-center gap-2.5 mb-4">
-            <div className="w-8 h-8 rounded-lg bg-[#40A0C6]/15 border border-[#40A0C6]/30 flex items-center justify-center">
-              <Server className="w-4 h-4 text-[#40A0C6]" />
+        {/* Active Bridges */}
+        <section className="nighty-card rounded-2xl p-5 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-[#2196f3]/20 border border-[#40A0C6]/35 flex items-center justify-center">
+              <Server className="w-4 h-4 text-[#67c4e8]" />
             </div>
             <div>
               <h2 className="text-sm font-semibold text-white">Configured Bridges</h2>
-              <p className="text-xs text-zinc-500">
-                SSE stream on /events with Last-Event-ID resume and mirrored Nighty settings.
+              <p className="text-xs text-slate-400">
+                SSE stream on /events with Bearer auth and Last-Event-ID resume.
               </p>
             </div>
           </div>
 
-          <div className="space-y-3 mb-5">
+          <div className="space-y-3">
             {bridges.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-white/[0.12] px-4 py-6 text-center text-xs text-zinc-500">
-                No Nighty bridges configured. Add your VPS host, port (default 8787), and token below.
+              <div className="rounded-xl border border-dashed border-blue-300/15 px-4 py-6 text-center text-xs text-slate-400">
+                No bridges configured. Add your domain (for example https://toast.example.com) or VPS IP below.
               </div>
             ) : (
               bridges.map((bridge) => {
@@ -227,17 +227,17 @@ export function BridgesView({
                 const health = healthMap[bridge.id];
                 const badgeCls =
                   state === "online"
-                    ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/25"
+                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
                     : state === "connecting"
-                    ? "bg-amber-500/10 text-amber-300 border-amber-500/25"
+                    ? "bg-amber-500/15 text-amber-300 border-amber-500/30"
                     : state === "auth_error"
                     ? "bg-rose-500/15 text-rose-300 border-rose-500/30"
-                    : "bg-zinc-800 text-zinc-400 border-white/10";
+                    : "bg-slate-800/80 text-slate-400 border-white/10";
 
                 return (
                   <div
                     key={bridge.id}
-                    className="rounded-lg bg-[#070a12] border border-white/[0.08] p-4 space-y-2.5"
+                    className="nighty-subcard rounded-xl p-4 space-y-2.5"
                   >
                     <div className="flex items-center justify-between gap-3 flex-wrap">
                       <div className="min-w-0">
@@ -256,12 +256,12 @@ export function BridgesView({
                             {state === "auth_error" ? "401 token error" : state}
                           </span>
                           {st && st.last_seq > 0 && (
-                            <span className="text-[11px] font-mono text-zinc-500">
+                            <span className="text-[11px] font-mono text-slate-400">
                               seq #{st.last_seq}
                             </span>
                           )}
                         </div>
-                        <div className="text-xs font-mono text-zinc-500 mt-0.5">
+                        <div className="text-xs font-mono text-slate-400 mt-0.5">
                           {formatBridgeEndpoint(bridge)}
                         </div>
                       </div>
@@ -270,27 +270,27 @@ export function BridgesView({
                         <button
                           onClick={() => void testHealth(bridge)}
                           disabled={testingId === bridge.id}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs bg-white/[0.05] text-zinc-200 border border-white/[0.08] hover:bg-white/[0.1]"
+                          className="nighty-btn inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs"
                         >
                           <Activity className="w-3 h-3" />
                           Health
                         </button>
                         <button
                           onClick={() => void sendRemoteTest(bridge)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs bg-[#40A0C6]/15 text-[#8fd4ee] border border-[#40A0C6]/30 hover:bg-[#40A0C6]/25"
+                          className="nighty-btn-primary inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs"
                         >
                           <Send className="w-3 h-3" />
                           Ping
                         </button>
                         <button
                           onClick={() => void toggleBridge(bridge.id)}
-                          className="px-2.5 py-1 rounded-md text-xs bg-white/[0.05] text-zinc-300 border border-white/[0.08] hover:bg-white/[0.1]"
+                          className="nighty-btn px-2.5 py-1.5 rounded-lg text-xs"
                         >
                           {bridge.enabled ? "Pause" : "Connect"}
                         </button>
                         <button
                           onClick={() => void removeBridge(bridge.id)}
-                          className="p-1.5 rounded-md text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/15"
                           title="Remove"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -306,10 +306,10 @@ export function BridgesView({
 
                     {health && (
                       <div
-                        className={`text-[11.5px] font-mono px-2.5 py-1.5 rounded-md border ${
+                        className={`text-[11.5px] font-mono px-3 py-1.5 rounded-lg border ${
                           health.ok
-                            ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-300"
-                            : "bg-rose-500/10 border-rose-500/20 text-rose-300"
+                            ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-300"
+                            : "bg-rose-500/10 border-rose-500/25 text-rose-300"
                         }`}
                       >
                         {health.ok
@@ -319,17 +319,17 @@ export function BridgesView({
                     )}
 
                     {st?.vps_settings && (
-                      <div className="pt-2 border-t border-white/[0.06] text-[11.5px] text-zinc-400 flex flex-wrap items-center gap-x-4 gap-y-1">
+                      <div className="pt-2 border-t border-blue-300/[0.08] text-[11.5px] text-slate-400 flex flex-wrap items-center gap-x-4 gap-y-1">
                         <span>
                           VPS toast:{" "}
-                          <strong className="text-zinc-200">
+                          <strong className="text-slate-200">
                             {st.vps_settings.enabled ? "on" : "off"}
                           </strong>
                         </span>
                         {st.vps_settings.side && (
                           <span>
                             Side:{" "}
-                            <strong className="text-zinc-200 font-mono">
+                            <strong className="text-slate-200 font-mono">
                               {st.vps_settings.side}
                             </strong>
                           </span>
@@ -337,7 +337,7 @@ export function BridgesView({
                         {st.vps_settings.duration_ms && (
                           <span>
                             Duration:{" "}
-                            <strong className="text-zinc-200 font-mono">
+                            <strong className="text-slate-200 font-mono">
                               {(st.vps_settings.duration_ms / 1000).toFixed(1)}s
                             </strong>
                           </span>
@@ -351,20 +351,20 @@ export function BridgesView({
           </div>
 
           {/* Add bridge form */}
-          <div className="border-t border-white/[0.07] pt-4 space-y-3">
-            <div className="text-xs font-medium text-zinc-300">Add Nighty VPS</div>
+          <div className="border-t border-blue-300/[0.08] pt-4 space-y-3">
+            <div className="text-xs font-semibold text-slate-200">Add Nighty Bridge</div>
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
               <input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Label"
-                className="sm:col-span-3 px-2.5 py-1.5 rounded-lg bg-[#111726] border border-white/[0.08] text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-[#40A0C6]/60"
+                className="sm:col-span-3 px-3 py-2 rounded-lg nighty-input text-xs placeholder:text-slate-500"
               />
               <select
                 value={scheme}
                 onChange={(e) => handleSchemeChange(e.target.value as "http" | "https")}
-                className="sm:col-span-2 px-2 py-1.5 rounded-lg bg-[#111726] border border-white/[0.08] text-xs text-zinc-200 font-mono focus:outline-none focus:border-[#40A0C6]/60"
+                className="sm:col-span-2 px-2.5 py-2 rounded-lg nighty-input text-xs font-mono"
               >
                 <option value="https">https</option>
                 <option value="http">http</option>
@@ -374,14 +374,14 @@ export function BridgesView({
                 value={host}
                 onChange={(e) => handleHostInput(e.target.value)}
                 placeholder="https://toast.example.com or VPS IP"
-                className="sm:col-span-5 px-2.5 py-1.5 rounded-lg bg-[#111726] border border-white/[0.08] text-xs text-zinc-100 font-mono placeholder:text-zinc-500 focus:outline-none focus:border-[#40A0C6]/60"
+                className="sm:col-span-5 px-3 py-2 rounded-lg nighty-input text-xs font-mono placeholder:text-slate-500"
               />
               <input
                 type="number"
                 value={port}
                 onChange={(e) => setPort(e.target.value)}
                 placeholder={scheme === "https" ? "443 (auto)" : "8787"}
-                className="sm:col-span-2 px-2.5 py-1.5 rounded-lg bg-[#111726] border border-white/[0.08] text-xs text-zinc-100 font-mono placeholder:text-zinc-500 focus:outline-none focus:border-[#40A0C6]/60"
+                className="sm:col-span-2 px-3 py-2 rounded-lg nighty-input text-xs font-mono placeholder:text-slate-500"
               />
             </div>
 
@@ -391,12 +391,12 @@ export function BridgesView({
                 value={token}
                 onChange={(e) => setToken(e.target.value)}
                 placeholder="Token from /toastbridge token"
-                className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#111726] border border-white/[0.08] text-xs text-zinc-100 font-mono placeholder:text-zinc-500 focus:outline-none focus:border-[#40A0C6]/60"
+                className="flex-1 px-3 py-2 rounded-lg nighty-input text-xs font-mono placeholder:text-slate-500"
               />
               <button
                 onClick={() => void addBridge()}
                 disabled={!host.trim()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-[#40A0C6] text-[#05070c] hover:bg-[#58b4d8] transition-colors disabled:opacity-40"
+                className="nighty-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium disabled:opacity-40"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add Bridge
@@ -406,20 +406,20 @@ export function BridgesView({
         </section>
 
         {/* Bridge Script Setup */}
-        <section className="rounded-xl bg-[#0b101b] border border-white/[0.08] p-5 space-y-3">
+        <section className="nighty-card rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div>
               <h2 className="text-sm font-semibold text-white">
                 Nighty Script (nighty_toast_bridge.py)
               </h2>
-              <p className="text-xs text-zinc-500 mt-0.5">
+              <p className="text-xs text-slate-400 mt-0.5">
                 Install inside Nighty 2.6+ or nighty-linux-headless under data/scripts.
               </p>
             </div>
             <div className="flex items-center gap-2">
               <button
                 onClick={() => void copyBridgeScript()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white/[0.06] text-zinc-200 border border-white/[0.08] hover:bg-white/[0.12]"
+                className="nighty-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium"
               >
                 {copiedScript ? (
                   <>
@@ -435,7 +435,7 @@ export function BridgesView({
               </button>
               <button
                 onClick={() => void downloadBridgeScript()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white/[0.06] text-zinc-200 border border-white/[0.08] hover:bg-white/[0.12]"
+                className="nighty-btn inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium"
               >
                 <Download className="w-3.5 h-3.5" />
                 Save .py
@@ -443,17 +443,17 @@ export function BridgesView({
             </div>
           </div>
 
-          <ol className="text-xs text-zinc-400 space-y-1.5 list-decimal list-inside leading-relaxed">
+          <ol className="text-xs text-slate-400 space-y-1.5 list-decimal list-inside leading-relaxed">
             <li>
-              Place <code className="font-mono text-zinc-200">nighty_toast_bridge.py</code> in{" "}
-              <code className="font-mono text-zinc-200">data/scripts</code> and enable it in the Nighty Scripts tab.
+              Place <code className="font-mono text-slate-200">nighty_toast_bridge.py</code> in{" "}
+              <code className="font-mono text-slate-200">data/scripts</code> and enable it in the Nighty Scripts tab.
             </li>
             <li>
-              Run <code className="font-mono text-zinc-200">/toastbridge token</code> in Discord or open the Toast Bridge tab in Nighty to copy your token.
+              Run <code className="font-mono text-slate-200">/toastbridge token</code> in Discord or open the Toast Bridge tab in Nighty.
             </li>
             <li>
-              Allow TCP port <code className="font-mono text-zinc-200">8787</code> on your VPS firewall (or forward it in{" "}
-              <code className="font-mono text-zinc-200">docker-compose.yml</code> when using nighty-linux-headless).
+              Point your Cloudflare Tunnel or firewall at port{" "}
+              <code className="font-mono text-slate-200">8787</code> (and turn off Follow VPS Settings when using nighty-linux-headless Quiet Mode).
             </li>
           </ol>
         </section>

@@ -14,13 +14,14 @@
       {
         "label": "main",
         "title": "Beacon",
-        "width": 1080,
-        "height": 720,
-        "minWidth": 860,
-        "minHeight": 560,
+        "width": 1160,
+        "height": 740,
+        "minWidth": 900,
+        "minHeight": 580,
         "resizable": true,
+        "decorations": false,
         "fullscreen": false,
-        "backgroundColor": "#05070c"
+        "backgroundColor": "#080d16"
       },
       {
         "label": "toast-overlay",

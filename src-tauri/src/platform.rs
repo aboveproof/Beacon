@@ -82,9 +82,9 @@ pub fn position_overlay_window(
     let area_w = area.size.width as f64;
     let area_h = area.size.height as f64;
 
-    let toast_w = (settings.appearance.width.clamp(340, 660) as f64) + 28.0;
+    let toast_w = settings.appearance.width.clamp(340, 660) as f64;
     let w = toast_w * scale;
-    let desired_h = logical_height.unwrap_or(180.0).clamp(110.0, 760.0);
+    let desired_h = logical_height.unwrap_or(112.0).clamp(68.0, 760.0);
     let h = (desired_h * scale).min(area_h - 16.0 * scale);
     let mx = (settings.appearance.margin_x.clamp(0, 200) as f64) * scale;
     let my = (settings.appearance.margin_y.clamp(0, 200) as f64) * scale;

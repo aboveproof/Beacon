@@ -1,14 +1,19 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  Activity,
   Bell,
   BellOff,
   Filter,
+  LayoutDashboard,
+  Minus,
+  Power,
   Radio,
   Send,
   Settings,
+  Square,
+  X,
 } from "lucide-react";
 import type {
   AppSettings,
@@ -23,10 +28,10 @@ import { BridgesView } from "./BridgesView";
 import { FiltersView } from "./FiltersView";
 import { SettingsView } from "./SettingsView";
 
-type TabId = "feed" | "bridges" | "filters" | "settings";
+type TabId = "home" | "bridges" | "filters" | "settings";
 
 export function CommandCenter() {
-  const [tab, setTab] = useState<TabId>("feed");
+  const [tab, setTab] = useState<TabId>("home");
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [bridges, setBridges] = useState<NightyBridgeProfile[]>([]);
   const [statuses, setStatuses] = useState<BridgeStatus[]>([]);
@@ -68,14 +73,18 @@ export function CommandCenter() {
 
   if (!settings) {
     return (
-      <div className="h-screen w-screen bg-[#05070c] flex items-center justify-center text-xs text-zinc-500 font-mono">
+      <div className="h-screen w-screen nighty-canvas flex items-center justify-center text-xs text-slate-400 font-mono">
         Loading Beacon...
       </div>
     );
   }
 
   const unreadCount = history.filter((h) => !h.read).length;
-  const onlineCount = statuses.filter((s) => s.state === "online").length;
+  const onlineBridges = statuses.filter((s) => s.state === "online");
+  const onlineCount = onlineBridges.length;
+  const primaryOnline = bridges.find((b) =>
+    onlineBridges.some((s) => s.id === b.id)
+  );
 
   const toggleDnd = async () => {
     const updated = await invoke<AppSettings>("update_settings", {
@@ -99,54 +108,132 @@ export function CommandCenter() {
   const navItems: Array<{
     id: TabId;
     label: string;
-    icon: typeof Activity;
-    badge?: string | number;
+    icon: typeof LayoutDashboard;
+    badge?: number;
   }> = [
     {
-      id: "feed",
-      label: "Notifications",
-      icon: Activity,
+      id: "home",
+      label: "Dashboard",
+      icon: LayoutDashboard,
       badge: unreadCount > 0 ? unreadCount : undefined,
     },
-    {
-      id: "bridges",
-      label: "Bridges",
-      icon: Radio,
-      badge: onlineCount > 0 ? `${onlineCount} on` : undefined,
-    },
-    {
-      id: "filters",
-      label: "Filters",
-      icon: Filter,
-    },
-    {
-      id: "settings",
-      label: "Settings",
-      icon: Settings,
-    },
+    { id: "bridges", label: "Bridges", icon: Radio },
+    { id: "filters", label: "Filters", icon: Filter },
+    { id: "settings", label: "Settings", icon: Settings },
   ];
 
+  const appWin = getCurrentWindow();
+
   return (
-    <div className="h-screen w-screen bg-[#05070c] text-zinc-100 flex overflow-hidden">
-      {/* Sidebar */}
-      <aside className="w-60 shrink-0 bg-[#080c15] border-r border-white/[0.07] flex flex-col">
-        <div className="px-4 py-4 border-b border-white/[0.07] flex items-center gap-3">
+    <div className="h-screen w-screen nighty-canvas text-slate-100 flex flex-col overflow-hidden select-none">
+      {/* 1:1 Nighty Top Bar */}
+      <header
+        data-tauri-drag-region
+        className="h-11 shrink-0 px-3.5 border-b border-blue-300/[0.08] bg-[#070b14]/80 backdrop-blur-md flex items-center justify-between"
+      >
+        {/* Left brand */}
+        <div
+          data-tauri-drag-region
+          className="flex items-center gap-2.5 pointer-events-none"
+        >
           <img
             src="/nighty_logo.png"
-            alt="Nighty"
-            className="w-8 h-8 object-contain"
+            alt="Beacon"
+            className="w-5 h-5 object-contain"
           />
-          <div>
-            <div className="text-sm font-semibold tracking-tight text-white">
-              Beacon
-            </div>
-            <div className="text-[10.5px] font-mono text-zinc-500">
-              Nighty Remote Toast
-            </div>
-          </div>
+          <span className="text-[13.5px] font-semibold tracking-tight text-slate-100">
+            Beacon
+          </span>
         </div>
 
-        <nav className="flex-1 p-2.5 space-y-1">
+        {/* Center Nighty status pill */}
+        <button
+          onClick={() => setTab("bridges")}
+          className="h-7 px-3.5 rounded-full bg-[#060911]/90 border border-blue-300/[0.1] hover:border-blue-400/30 flex items-center gap-2 text-[11.5px] text-slate-300 transition-colors"
+        >
+          <span
+            className={`w-2 h-2 rounded-full ${
+              settings.behavior.dnd
+                ? "bg-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.8)]"
+                : onlineCount > 0
+                ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]"
+                : "bg-slate-500"
+            }`}
+          />
+          <span className="font-mono text-[11px] text-slate-300">
+            {settings.behavior.dnd
+              ? "Do Not Disturb"
+              : primaryOnline
+              ? `${primaryOnline.host} · online`
+              : bridges.length > 0
+              ? `${onlineCount}/${bridges.length} bridges`
+              : "No bridge connected"}
+          </span>
+        </button>
+
+        {/* Right Nighty power / window controls */}
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => void sendLocalTest()}
+            title="Send test toast"
+            className="p-1.5 rounded-md text-slate-400 hover:text-[#40A0C6] hover:bg-white/[0.06] transition-colors"
+          >
+            <Send className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => void toggleDnd()}
+            title={
+              settings.behavior.dnd
+                ? "Disable Do Not Disturb"
+                : "Enable Do Not Disturb"
+            }
+            className={`p-1.5 rounded-md transition-colors ${
+              settings.behavior.dnd
+                ? "text-rose-400 bg-rose-500/15"
+                : "text-slate-400 hover:text-slate-100 hover:bg-white/[0.06]"
+            }`}
+          >
+            {settings.behavior.dnd ? (
+              <BellOff className="w-3.5 h-3.5" />
+            ) : (
+              <Bell className="w-3.5 h-3.5" />
+            )}
+          </button>
+          <div className="w-px h-4 bg-white/[0.08] mx-1" />
+          <button
+            onClick={() => void appWin.minimize()}
+            title="Minimize"
+            className="p-1.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-white/[0.06]"
+          >
+            <Minus className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => void appWin.toggleMaximize()}
+            title="Maximize"
+            className="p-1.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-white/[0.06]"
+          >
+            <Square className="w-3 h-3" />
+          </button>
+          <button
+            onClick={() => void appWin.hide()}
+            title="Hide to tray"
+            className="p-1.5 rounded-md text-slate-400 hover:text-[#40A0C6] hover:bg-white/[0.06]"
+          >
+            <Power className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => void appWin.hide()}
+            title="Close to tray"
+            className="p-1.5 rounded-md text-slate-400 hover:text-rose-400 hover:bg-rose-500/15"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </header>
+
+      {/* Body: Nighty 56px Left Icon Rail + Main Content */}
+      <div className="flex-1 min-h-0 flex">
+        <aside className="w-14 shrink-0 border-r border-blue-300/[0.08] bg-[#070b14]/55 flex flex-col items-center py-4 gap-2">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -154,106 +241,56 @@ export function CommandCenter() {
               <button
                 key={item.id}
                 onClick={() => setTab(item.id)}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+                title={item.label}
+                className={`relative w-10 h-10 rounded-xl flex items-center justify-center transition-all ${
                   active
-                    ? "bg-[#40A0C6]/15 text-white border border-[#40A0C6]/35"
-                    : "text-zinc-400 border border-transparent hover:text-zinc-200 hover:bg-white/[0.04]"
+                    ? "bg-[#2358ba]/25 text-[#67c4e8] border border-[#40A0C6]/40 shadow-[0_0_16px_rgba(64,160,198,0.2)]"
+                    : "text-slate-400 border border-transparent hover:text-slate-100 hover:bg-white/[0.05]"
                 }`}
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon
-                    className={`w-4 h-4 ${active ? "text-[#40A0C6]" : "text-zinc-500"}`}
-                  />
-                  {item.label}
-                </span>
+                <Icon className="w-[18px] h-[18px]" />
                 {item.badge !== undefined && (
-                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-mono bg-[#40A0C6]/15 text-[#8fd4ee] border border-[#40A0C6]/25">
-                    {item.badge}
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#2196f3] text-[9.5px] font-bold text-white flex items-center justify-center shadow-[0_0_10px_rgba(33,150,243,0.75)]">
+                    {item.badge > 99 ? "99+" : item.badge}
                   </span>
                 )}
               </button>
             );
           })}
-        </nav>
+        </aside>
 
-        <div className="p-3 border-t border-white/[0.07] space-y-2">
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => void sendLocalTest()}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11.5px] font-medium bg-[#40A0C6]/15 text-[#8fd4ee] border border-[#40A0C6]/30 hover:bg-[#40A0C6]/25 transition-colors"
-            >
-              <Send className="w-3 h-3" />
-              Test Toast
-            </button>
-            <button
-              onClick={() => void toggleDnd()}
-              title={
-                settings.behavior.dnd
-                  ? "Disable Do Not Disturb"
-                  : "Enable Do Not Disturb"
-              }
-              className={`p-1.5 rounded-lg border transition-colors ${
-                settings.behavior.dnd
-                  ? "bg-rose-500/15 text-rose-300 border-rose-500/30"
-                  : "bg-white/[0.04] text-zinc-400 border-white/[0.08] hover:text-zinc-200"
-              }`}
-            >
-              {settings.behavior.dnd ? (
-                <BellOff className="w-3.5 h-3.5" />
-              ) : (
-                <Bell className="w-3.5 h-3.5" />
-              )}
-            </button>
-          </div>
-
-          <div className="rounded-lg bg-[#05070c] border border-white/[0.06] px-2.5 py-2 space-y-1">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-zinc-500">Nighty Bridges</span>
-              <span
-                className={`inline-flex items-center gap-1 font-mono ${
-                  onlineCount > 0 ? "text-emerald-400" : "text-zinc-500"
-                }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    onlineCount > 0 ? "bg-emerald-400" : "bg-zinc-600"
-                  }`}
-                />
-                {onlineCount}/{bridges.length}
-              </span>
-            </div>
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-zinc-500">Status</span>
-              <span className="font-mono text-zinc-300">
-                {settings.behavior.dnd ? "DND" : "Active"}
-              </span>
-            </div>
-          </div>
-        </div>
-      </aside>
-
-      {/* Main View */}
-      <main className="flex-1 min-w-0 bg-[#05070c]">
-        {tab === "feed" && <FeedView history={history} />}
-        {tab === "bridges" && (
-          <BridgesView
-            bridges={bridges}
-            statuses={statuses}
-            onBridgesUpdated={setBridges}
-          />
-        )}
-        {tab === "filters" && (
-          <FiltersView settings={settings} onSettingsUpdated={setSettings} />
-        )}
-        {tab === "settings" && (
-          <SettingsView
-            settings={settings}
-            monitors={monitors}
-            onSettingsUpdated={setSettings}
-            onMonitorsUpdated={setMonitors}
-          />
-        )}
-      </main>
+        <main className="flex-1 min-w-0 overflow-hidden">
+          {tab === "home" && (
+            <FeedView
+              history={history}
+              bridges={bridges}
+              statuses={statuses}
+              settings={settings}
+              onSettingsUpdated={setSettings}
+              onNavigateBridges={() => setTab("bridges")}
+              onSendTest={() => void sendLocalTest()}
+            />
+          )}
+          {tab === "bridges" && (
+            <BridgesView
+              bridges={bridges}
+              statuses={statuses}
+              onBridgesUpdated={setBridges}
+            />
+          )}
+          {tab === "filters" && (
+            <FiltersView settings={settings} onSettingsUpdated={setSettings} />
+          )}
+          {tab === "settings" && (
+            <SettingsView
+              settings={settings}
+              monitors={monitors}
+              onSettingsUpdated={setSettings}
+              onMonitorsUpdated={setMonitors}
+            />
+          )}
+        </main>
+      </div>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 @import "@fontsource/ibm-plex-sans/400.css";
 @import "@fontsource/ibm-plex-sans/500.css";
 @import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-sans/700.css";
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/500.css";
 
@@ -14,11 +15,70 @@ body,
   height: 100%;
   margin: 0;
   padding: 0;
+  background: transparent;
   font-family: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 
 body {
   overflow: hidden;
+}
+
+/* Nighty atmospheric midnight-navy canvas */
+.nighty-canvas {
+  background-color: #080d16;
+  background-image:
+    radial-gradient(ellipse 65% 55% at 22% 14%, rgba(30, 64, 124, 0.28), transparent 68%),
+    radial-gradient(ellipse 60% 55% at 82% 88%, rgba(19, 44, 92, 0.24), transparent 68%),
+    linear-gradient(180deg, #090f1b 0%, #070b13 100%);
+}
+
+/* Nighty glass-navy card */
+.nighty-card {
+  background: rgba(18, 28, 46, 0.56);
+  border: 1px solid rgba(148, 184, 240, 0.12);
+  backdrop-filter: blur(12px);
+}
+
+.nighty-subcard {
+  background: rgba(13, 21, 36, 0.78);
+  border: 1px solid rgba(148, 184, 240, 0.1);
+}
+
+.nighty-btn {
+  background: rgba(38, 56, 86, 0.72);
+  border: 1px solid rgba(148, 184, 240, 0.14);
+  color: #e2e8f0;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.nighty-btn:hover {
+  background: rgba(50, 74, 114, 0.85);
+  border-color: rgba(148, 184, 240, 0.26);
+  color: #ffffff;
+}
+
+.nighty-btn-primary {
+  background: linear-gradient(180deg, #2d6cdf 0%, #2358ba 100%);
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.28);
+  transition: filter 140ms ease, transform 100ms ease;
+}
+
+.nighty-btn-primary:hover {
+  filter: brightness(1.1);
+}
+
+.nighty-input {
+  background: rgba(10, 16, 28, 0.82);
+  border: 1px solid rgba(148, 184, 240, 0.12);
+  color: #e2e8f0;
+}
+
+.nighty-input:focus {
+  outline: none;
+  border-color: rgba(64, 160, 198, 0.65);
+  box-shadow: 0 0 0 2px rgba(64, 160, 198, 0.14);
 }
 
 ::-webkit-scrollbar {
@@ -31,25 +91,25 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(148, 184, 240, 0.16);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(148, 184, 240, 0.28);
 }
 
 @keyframes nighty-toast-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.97);
+    transform: translateX(18px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateX(0);
   }
 }
 
 .animate-nighty-in {
-  animation: nighty-toast-in 210ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: nighty-toast-in 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }

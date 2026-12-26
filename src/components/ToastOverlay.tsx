@@ -46,21 +46,33 @@ export const NIGHTY_ACCENTS: Record<ToastKind, string> = {
   WARNING: "#FAA61A",
 };
 
+const NIGHTY_GRADIENT_RGB: Record<ToastKind, [[number, number, number], [number, number, number]]> = {
+  INFO: [[1, 2, 5], [1, 4, 24]],
+  SUCCESS: [[1, 3, 1], [8, 22, 10]],
+  ERROR: [[4, 1, 1], [24, 5, 5]],
+  WARNING: [[4, 3, 1], [24, 16, 4]],
+};
+
+export function nightyGradientCss(kind: ToastKind, alpha = 0.92): string {
+  const [c1, c2] = NIGHTY_GRADIENT_RGB[kind] ?? NIGHTY_GRADIENT_RGB.INFO;
+  return `linear-gradient(90deg, rgba(${c1[0]}, ${c1[1]}, ${c1[2]}, ${alpha}) 0%, rgba(${c2[0]}, ${c2[1]}, ${c2[2]}, ${alpha}) 100%)`;
+}
+
 export const NIGHTY_GRADIENTS: Record<ToastKind, string> = {
-  INFO: "linear-gradient(90deg, rgb(1, 2, 5) 0%, rgb(1, 4, 24) 100%)",
-  SUCCESS: "linear-gradient(90deg, rgb(1, 3, 1) 0%, rgb(8, 22, 10) 100%)",
-  ERROR: "linear-gradient(90deg, rgb(4, 1, 1) 0%, rgb(24, 5, 5) 100%)",
-  WARNING: "linear-gradient(90deg, rgb(4, 3, 1) 0%, rgb(24, 16, 4) 100%)",
+  INFO: nightyGradientCss("INFO", 0.96),
+  SUCCESS: nightyGradientCss("SUCCESS", 0.96),
+  ERROR: nightyGradientCss("ERROR", 0.96),
+  WARNING: nightyGradientCss("WARNING", 0.96),
 };
 
 export function NightyStatusIcon({ kind }: { kind: ToastKind }) {
   const accent = NIGHTY_ACCENTS[kind] ?? NIGHTY_ACCENTS.INFO;
   return (
     <svg width="22" height="22" viewBox="0 0 22 22" className="shrink-0">
-      <circle cx="11" cy="11" r="9.5" fill="none" stroke={accent} strokeWidth="1.9" />
+      <circle cx="11" cy="11" r="9.5" fill="none" stroke={accent} strokeWidth="2" />
       {kind === "SUCCESS" ? (
         <path
-          d="M6.5 11.2L9.8 14.8L15.8 7.5"
+          d="M6 11L10 15.5L16.5 6.5"
           fill="none"
           stroke={accent}
           strokeWidth="2"
@@ -71,23 +83,23 @@ export function NightyStatusIcon({ kind }: { kind: ToastKind }) {
         <>
           <line
             x1="11"
-            y1="5.8"
+            y1="5.5"
             x2="11"
-            y2="12.6"
+            y2="13"
             stroke={accent}
             strokeWidth="2"
             strokeLinecap="round"
           />
-          <circle cx="11" cy="15.8" r="1.2" fill={accent} />
+          <circle cx="11" cy="16" r="1.25" fill={accent} />
         </>
       ) : (
         <>
-          <circle cx="11" cy="6.2" r="1.2" fill={accent} />
+          <circle cx="11" cy="5.8" r="1.2" fill={accent} />
           <line
             x1="11"
-            y1="9.2"
+            y1="8.8"
             x2="11"
-            y2="16.2"
+            y2="16.8"
             stroke={accent}
             strokeWidth="2"
             strokeLinecap="round"
@@ -139,6 +151,11 @@ export function ToastOverlay() {
   const overlayGenRef = useRef<number>(0);
   const hadToastsRef = useRef(false);
   const stackRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    document.documentElement.style.background = "transparent";
+    document.body.style.background = "transparent";
+  }, []);
 
   useEffect(() => {
     settingsRef.current = settings;
@@ -205,13 +222,14 @@ export function ToastOverlay() {
     };
   }, []);
 
-  // Resize overlay window tightly to active toast stack so empty desktop remains clickable
   useLayoutEffect(() => {
     if (toasts.length === 0) return;
     const el = stackRef.current;
     if (!el) return;
-    const measured = Math.ceil(el.getBoundingClientRect().height) + 24;
-    void invoke("resize_overlay_height", { height: measured });
+    const measured = Math.ceil(el.getBoundingClientRect().height);
+    if (measured > 0) {
+      void invoke("resize_overlay_height", { height: measured });
+    }
   }, [toasts.length, settings?.appearance.width]);
 
   useEffect(() => {
@@ -277,15 +295,15 @@ export function ToastOverlay() {
 
   return (
     <div
-      className={`h-screen w-screen bg-transparent p-3 flex flex-col select-none ${
+      className={`h-screen w-screen bg-transparent p-0 m-0 flex flex-col select-none overflow-hidden ${
         isBottom ? "justify-end" : "justify-start"
       }`}
     >
-      <div ref={stackRef} className="flex flex-col gap-3">
+      <div ref={stackRef} className="flex flex-col gap-2.5 w-full">
         {toasts.map((toast) => {
           const kind = (toast.item.kind || "INFO").toUpperCase() as ToastKind;
           const accent = NIGHTY_ACCENTS[kind] ?? NIGHTY_ACCENTS.INFO;
-          const gradient = NIGHTY_GRADIENTS[kind] ?? NIGHTY_GRADIENTS.INFO;
+          const gradient = nightyGradientCss(kind, opacity);
           const footer =
             appearance?.show_footer ?? true ? formatNightyFooter(toast.item) : "";
           const avatarUrl =
@@ -307,7 +325,6 @@ export function ToastOverlay() {
                 maxWidth: "100%",
                 background: gradient,
                 borderRadius: `${radius}px`,
-                opacity,
               }}
               onClick={() => void openToastUrl(toast.item)}
               onContextMenu={(e) => {
@@ -332,18 +349,18 @@ export function ToastOverlay() {
               }}
               className={`${
                 appearance?.animate ?? true ? "animate-nighty-in" : ""
-              } relative overflow-hidden border border-white/[0.08] shadow-[0_14px_36px_rgba(0,0,0,0.68)] ${
+              } relative overflow-hidden ${
                 toast.item.url ? "cursor-pointer" : "cursor-default"
               }`}
             >
-              <div className="flex items-center gap-4 px-5 py-4">
+              <div className="flex items-center gap-4 px-[22px] py-[18px]">
                 {showLeftSlot && (
-                  <div className="shrink-0 flex items-center justify-center w-10 h-10">
+                  <div className="shrink-0 flex items-center justify-center w-9 h-9">
                     {avatarUrl ? (
                       <img
                         src={avatarUrl}
                         alt=""
-                        className={`w-10 h-10 object-cover ${
+                        className={`w-9 h-9 object-cover ${
                           appearance?.avatar_circular ?? true
                             ? "rounded-full"
                             : "rounded-lg"
@@ -383,7 +400,7 @@ export function ToastOverlay() {
                           x2="12"
                           y2="12"
                           stroke="currentColor"
-                          strokeWidth="2.3"
+                          strokeWidth="2.4"
                           strokeLinecap="round"
                         />
                         <line
@@ -392,7 +409,7 @@ export function ToastOverlay() {
                           x2="2"
                           y2="12"
                           stroke="currentColor"
-                          strokeWidth="2.3"
+                          strokeWidth="2.4"
                           strokeLinecap="round"
                         />
                       </svg>
@@ -432,7 +449,7 @@ export function ToastOverlay() {
             left: `${Math.max(8, Math.min(menu.x, width - 176))}px`,
             top: `${Math.max(8, Math.min(menu.y, Math.max(8, window.innerHeight - 130)))}px`,
           }}
-          className="fixed z-50 w-44 rounded-lg bg-[#0d111a] border border-white/15 shadow-2xl py-1 text-xs text-zinc-200"
+          className="fixed z-50 w-44 rounded-lg bg-[#0c1424] border border-blue-400/20 py-1 text-xs text-zinc-200"
           onClick={(e) => e.stopPropagation()}
         >
           {activeMenuToast.item.url && (
