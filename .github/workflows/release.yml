@@ -152,42 +152,39 @@ jobs:
     needs: prepare-release
     permissions:
       contents: write
-    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            asset: beacon-cli-linux-x86_64
+          - runner: ubuntu-24.04-arm
+            asset: beacon-cli-linux-aarch64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu
 
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: cli -> target
-          shared-key: beacon-cli-release
+          shared-key: beacon-cli-${{ matrix.asset }}
           cache-on-failure: true
 
-      - name: Install ARM64 cross-linker
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu
-
-      - name: Build headless Linux x86_64 and aarch64 binaries
+      - name: Build headless Linux CLI binary
         working-directory: cli
-        env:
-          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
         run: |
-          cargo build --release --target x86_64-unknown-linux-gnu
-          cargo build --release --target aarch64-unknown-linux-gnu
-          cp target/x86_64-unknown-linux-gnu/release/beacon-cli ../beacon-cli-linux-x86_64
-          cp target/aarch64-unknown-linux-gnu/release/beacon-cli ../beacon-cli-linux-aarch64
+          cargo build --release
+          cp target/release/beacon-cli "../${{ matrix.asset }}"
 
-      - name: Upload headless Linux CLI binaries
+      - name: Upload headless Linux CLI binary
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.prepare-release.outputs.tag_name }}
           REPO: ${{ github.repository }}
         run: |
-          gh release upload "$TAG" beacon-cli-linux-x86_64 beacon-cli-linux-aarch64 --repo "$REPO" --clobber
+          gh release upload "$TAG" "${{ matrix.asset }}" --repo "$REPO" --clobber
 
   publish-checksums:
     needs: [prepare-release, publish-tauri, publish-cli]

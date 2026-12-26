@@ -1355,108 +1355,127 @@ def ToastBridge():
         await send_v2(interaction, _make_card_view("Config Reloaded", msg, accent=ACCENT_SUCCESS))
 
     # ══════════════════════════════════════════════════════════════════════
-    # Tab
+    # Tab UI (Clean 2-column dashboard, disallow_shrink=True, zero clipping)
     # ══════════════════════════════════════════════════════════════════════
 
     try:
-        tab = Tab(name="Toast Bridge", title="Nighty Remote Toast", icon="bell")
-        container = tab.create_container(type="rows")
+        tab = Tab(name="Toast Bridge", title="Beacon Toast Bridge", icon="bell", gap=4)
+        root = tab.create_container(type="rows", width="full", height="auto", gap=4)
 
-        card = container.create_card(height="auto", width="full", gap=3)
-        card.create_ui_element(
-            UI.Text,
-            content="Forwards this Nighty's notifications to the client running on your PC.",
-            size="sm",
+        def filter_cfg():
+            return CFG.setdefault("filters", dict(DEFAULTS["filters"]))
+
+        # ---- Top Status Bar ----------------------------------------------
+        hero = root.create_card(width="full", height="auto", gap=3, disallow_shrink=True)
+        hero_top = hero.create_group(
+            type="columns",
+            vertical_align="center",
+            horizontal_align="start",
+            gap=4,
+            full_width=True,
+        )
+        hero_info = hero_top.create_group(type="rows", gap=1, full_width=True)
+        status_title = hero_info.create_ui_element(
+            UI.Text, content="", size="lg", weight="bold"
+        )
+        status_sub = hero_info.create_ui_element(
+            UI.Text, content="", size="sm", color="#94A3B8"
         )
 
-        status_text = card.create_ui_element(UI.Text, content="", size="tiny")
-
-        def status_line():
+        def status_lines():
             serving = STATE.get("serving")
-            where = ("%s:%s" % serving) if serving else (STATE.get("error") or "stopped")
+            if serving:
+                headline = f"Online on {serving[0]}:{serving[1]}"
+            elif STATE.get("error"):
+                headline = f"Error: {STATE['error']}"
+            else:
+                headline = "Stopped"
             center = STATE.get("center_error") or f"{STATE['center_total']} captured"
-            return (f"Server: {where}   |   Clients: {len(STATE['clients'])}"
-                    f"   |   Events: {STATE['seq']}\nCenter: {center}")
-
-        status_text.content = status_line()
+            detail = (
+                f"Clients: {len(STATE['clients'])}   |   "
+                f"Events: {STATE['seq']}   |   "
+                f"Blocked: {STATE['blocked']}   |   "
+                f"Center: {center}"
+            )
+            return headline, detail
 
         def refresh_status():
             try:
-                status_text.content = status_line()
+                h, d = status_lines()
+                status_title.content = h
+                status_sub.content = d
             except Exception:
                 pass
 
-        def on_enabled(checked):
-            CFG["enabled"] = bool(checked)
-            save_config(CFG)
-            restart()
-            tab.toast(type="INFO", title="Nighty Remote Toast",
-                      description=f"Enabled: {bool(checked)}")
+        refresh_status()
 
-        def on_intercept(checked):
-            CFG["intercept"] = bool(checked)
-            save_config(CFG)
-            if checked:
-                install_patch()
-            else:
-                remove_patch()
-            tab.toast(type="INFO", title="Nighty Remote Toast",
-                      description=f"showToast capture: {bool(checked)}")
+        hero_actions = hero.create_group(type="columns", gap=2, full_width=False)
 
-        def on_center(checked):
-            CFG["capture_center"] = bool(checked)
-            save_config(CFG)
-            restart()
-            tab.toast(type="INFO", title="Nighty Remote Toast",
-                      description=f"Notification Center capture: {bool(checked)}")
-
-        def on_mirror(checked):
-            CFG["mirror_locally"] = bool(checked)
-            save_config(CFG)
-            tab.toast(type="INFO", title="Nighty Remote Toast",
-                      description=f"Mirror on VPS: {bool(checked)}")
-
-        card.create_ui_element(UI.Toggle, label="Bridge enabled",
-                               checked=bool(CFG.get("enabled")), onChange=on_enabled)
-        card.create_ui_element(UI.Toggle,
-                               label="Capture toasts from other scripts (showDM etc)",
-                               checked=bool(CFG.get("intercept")), onChange=on_intercept)
-        card.create_ui_element(UI.Toggle,
-                               label="Capture the Notification Center (required in web mode)",
-                               checked=bool(CFG.get("capture_center", True)), onChange=on_center)
-        card.create_ui_element(UI.Toggle, label="Keep showing the toast on this machine",
-                               checked=bool(CFG.get("mirror_locally")), onChange=on_mirror)
-
-        # ---- Connection --------------------------------------------------
-        net_card = container.create_card(height="auto", width="full", gap=3)
-        net_card.create_ui_element(UI.Text, content="Connection", size="base", weight="bold")
-
-        def on_port(value):
-            try:
-                CFG["port"] = int(str(value).strip())
-            except (TypeError, ValueError):
-                return
-            save_config(CFG)
-
-        net_card.create_ui_element(
-            UI.Input, label="Port", value=str(CFG.get("port")),
-            placeholder="8787", full_width=True, onInput=on_port,
-            description="Do not use 80: that belongs to Nighty's web version. "
-                        "Open this port on the VPS firewall.",
-        )
-
-        token_field = net_card.create_ui_element(
-            UI.Input, label="Token", value=str(CFG.get("token")),
-            full_width=True, readonly=True,
-            description="Paste this token into the local client's config.",
-        )
+        def send_test():
+            remoteToast(
+                text="Toast Bridge connected and forwarding to Beacon.",
+                title="Beacon Test",
+                type_="SUCCESS",
+            )
+            refresh_status()
+            tab.toast(
+                "Test Sent",
+                f"Delivered to {len(STATE['clients'])} connected client(s).",
+                "SUCCESS",
+            )
 
         def apply_changes():
             save_config(CFG)
             restart()
             refresh_status()
-            tab.toast(type="SUCCESS", title="Nighty Remote Toast",
-                      description="Server restarted.")
+            tab.toast("Bridge Restarted", "Applied connection settings.", "SUCCESS")
+
+        hero_actions.create_ui_element(
+            UI.Button, label="Send Test", color="success", variant="solid", onClick=send_test
+        )
+        hero_actions.create_ui_element(
+            UI.Button, label="Apply & Restart", color="primary", variant="solid", onClick=apply_changes
+        )
+        hero_actions.create_ui_element(
+            UI.Button, label="Refresh", color="default", variant="bordered", onClick=refresh_status
+        )
+
+        # ---- Row 1: Connection + Capture & Nighty Sync -------------------
+        row_main = root.create_container(type="columns", width="full", height="auto", gap=4)
+
+        conn_card = row_main.create_card(width="full", height="auto", gap=3, disallow_shrink=True)
+        conn_card.create_ui_element(UI.Text, content="Connection", size="base", weight="bold")
+
+        port_input = conn_card.create_ui_element(
+            UI.Input,
+            label="Port",
+            value=str(CFG.get("port")),
+            placeholder="8787",
+            description="Open this TCP port on your VPS firewall. Port 80 belongs to Nighty Web UI.",
+            full_width=True,
+        )
+
+        def on_port(value):
+            raw = str(value or "").strip()
+            if not raw.isdigit() or not (1 <= int(raw) <= 65535) or int(raw) == 80:
+                port_input.invalid = True
+                port_input.error_message = "Enter a valid port (1 to 65535, not 80)."
+                return
+            port_input.invalid = False
+            port_input.error_message = ""
+            CFG["port"] = int(raw)
+            save_config(CFG)
+
+        port_input.onInput = on_port
+
+        token_field = conn_card.create_ui_element(
+            UI.Input,
+            label="Bridge Token",
+            value=str(CFG.get("token")),
+            description="Paste into Beacon under Bridges, or run /toastbridge token in Discord.",
+            full_width=True,
+            readonly=True,
+        )
 
         def new_token():
             CFG["token"] = secrets.token_urlsafe(24)
@@ -1465,132 +1484,96 @@ def ToastBridge():
                 token_field.value = CFG["token"]
             except Exception:
                 pass
-            tab.toast(type="INFO", title="Nighty Remote Toast",
-                      description="New token generated. Update the local client.")
+            tab.toast("Token Rotated", "Update your token inside Beacon.", "INFO")
 
-        def send_test():
-            remoteToast(text="If you are reading this on your PC, the bridge works.",
-                        title="Nighty Remote Toast", type_="SUCCESS")
+        conn_card.create_ui_element(
+            UI.Button,
+            label="Regenerate Token",
+            color="danger",
+            variant="bordered",
+            onClick=new_token,
+        )
+
+        # Capture & Nighty Sync card
+        capture_card = row_main.create_card(width="full", height="auto", gap=3, disallow_shrink=True)
+        capture_card.create_ui_element(UI.Text, content="Capture & Sync", size="base", weight="bold")
+
+        def on_enabled(checked):
+            CFG["enabled"] = bool(checked)
+            save_config(CFG)
+            restart()
             refresh_status()
-            tab.toast(type="INFO", title="Nighty Remote Toast",
-                      description=f"Sent to {len(STATE['clients'])} client(s).")
+            tab.toast("Bridge", f"Enabled: {bool(checked)}", "INFO")
 
-        row = net_card.create_group(type="columns", gap=2)
-        row.create_ui_element(UI.Button, label="Apply and restart",
-                              color="primary", onClick=apply_changes)
-        row.create_ui_element(UI.Button, label="Generate new token",
-                              color="danger", variant="bordered", onClick=new_token)
-        row.create_ui_element(UI.Button, label="Send test",
-                              color="success", variant="bordered", onClick=send_test)
-
-        # ---- Filters ------------------------------------------------------
-        filter_card = container.create_card(height="auto", width="full", gap=3)
-        filter_card.create_ui_element(UI.Text, content="Filters", size="base", weight="bold")
-        filter_card.create_ui_element(
-            UI.Text, size="tiny", color="#B5BAC1",
-            content=("Block by text fragment. Patterns match against "
-                     "'title | text', which is how the Notification Center shows "
-                     "them.\nExample: 'Daily backup | Saved vanity invite' blocks "
-                     "only the vanity lines and keeps 'Full backup complete'."),
-        )
-
-        # Always re-read from CFG: <p>toastbridge reload swaps the whole dict,
-        # so holding a reference here would edit a dead object.
-        def filter_cfg():
-            return CFG.setdefault("filters", dict(DEFAULTS["filters"]))
-
-        filter_list = filter_card.create_ui_element(UI.Text, content="", size="tiny")
-
-        def filter_summary():
-            rules = filter_cfg().get("block") or []
-            if not rules:
-                return "Blocking: nothing (everything passes)"
-            return "Blocking:\n" + "\n".join(f"  {i}. {p}" for i, p in enumerate(rules, 1))
-
-        filter_list.content = filter_summary()
-
-        draft = {"pattern": ""}
-
-        def on_pattern(value):
-            draft["pattern"] = str(value or "").strip()
-
-        filter_card.create_ui_element(
-            UI.Input, label="New block rule", full_width=True,
-            placeholder="Daily backup | Saved vanity invite",
-            show_clear_button=True, onInput=on_pattern,
-        )
-
-        def add_filter():
-            pattern = draft.get("pattern")
-            if not pattern:
-                tab.toast(type="ERROR", title="Filters",
-                          description="Type a fragment before adding.")
-                return
-            filter_cfg().setdefault("block", []).append(pattern)
+        def on_intercept(checked):
+            CFG["intercept"] = bool(checked)
             save_config(CFG)
-            try:
-                filter_list.content = filter_summary()
-            except Exception:
-                pass
-            tab.toast(type="SUCCESS", title="Filters", description=f"Blocked: {pattern}")
+            if checked:
+                install_patch()
+            else:
+                remove_patch()
+            tab.toast("showToast Capture", f"Set to {bool(checked)}", "INFO")
 
-        def clear_filters():
-            (filter_cfg().get("block") or []).clear()
+        def on_center(checked):
+            CFG["capture_center"] = bool(checked)
             save_config(CFG)
-            try:
-                filter_list.content = filter_summary()
-            except Exception:
-                pass
-            tab.toast(type="INFO", title="Filters", description="List cleared.")
+            restart()
+            tab.toast("Notification Center", f"Capture set to {bool(checked)}", "INFO")
 
-        def on_regex(checked):
-            filter_cfg()["regex"] = bool(checked)
+        def on_mirror(checked):
+            CFG["mirror_locally"] = bool(checked)
             save_config(CFG)
-
-        filter_card.create_ui_element(UI.Toggle, label="Treat patterns as regex",
-                                      checked=bool(filter_cfg().get("regex")),
-                                      onChange=on_regex)
-
-        filter_row = filter_card.create_group(type="columns", gap=2)
-        filter_row.create_ui_element(UI.Button, label="Add block rule",
-                                     color="primary", onClick=add_filter)
-        filter_row.create_ui_element(UI.Button, label="Clear all",
-                                     color="danger", variant="bordered",
-                                     onClick=clear_filters)
-
-        # ---- Nighty settings mirror ---------------------------------------
-        sync_card = container.create_card(height="auto", width="full", gap=3)
-        sync_card.create_ui_element(UI.Text, content="Nighty settings",
-                                    size="base", weight="bold")
-        sync_card.create_ui_element(
-            UI.Text, size="tiny", color="#B5BAC1",
-            content=("With this on, the local client obeys /settings toastsettings "
-                     "(side, duration_ms, image_url). Change the command and your "
-                     "PC follows within 4 seconds."),
-        )
-        mirror_text = sync_card.create_ui_element(UI.Text, content="", size="tiny")
-
-        def mirror_summary():
-            s = STATE.get("settings") or {}
-            events = s.get("events") or {}
-            off = [k for k, v in events.items() if not v]
-            return (f"side={s.get('side') or 'default'}   "
-                    f"duration_ms={s.get('duration_ms') or 'default'}   "
-                    f"image_url={'yes' if s.get('image_url') else 'no'}\n"
-                    f"events disabled in Nighty: {', '.join(off) or '-'}")
-
-        mirror_text.content = mirror_summary()
+            tab.toast("Local Mirror", f"Set to {bool(checked)}", "INFO")
 
         def on_follow(checked):
             CFG["follow_nighty_settings"] = bool(checked)
             save_config(CFG)
             broadcast_config()
-            tab.toast(type="INFO", title="Settings",
-                      description=f"Follow /settings: {bool(checked)}")
+            tab.toast("Settings Sync", f"Follow /settings: {bool(checked)}", "INFO")
 
-        sync_card.create_ui_element(
-            UI.Toggle, label="Follow Nighty's /settings toast values",
-            checked=bool(CFG.get("follow_nighty_settings", True)), onChange=on_follow)
+        capture_card.create_ui_element(
+            UI.Toggle, label="Bridge enabled", checked=bool(CFG.get("enabled")), onChange=on_enabled
+        )
+        capture_card.create_ui_element(
+            UI.Toggle,
+            label="Capture script toasts (showToast / showDM)",
+            checked=bool(CFG.get("intercept")),
+            onChange=on_intercept,
+        )
+        capture_card.create_ui_element(
+            UI.Toggle,
+            label="Capture Notification Center (required for web / headless)",
+            checked=bool(CFG.get("capture_center", True)),
+            onChange=on_center,
+        )
+        capture_card.create_ui_element(
+            UI.Toggle,
+            label="Keep local toast on VPS",
+            checked=bool(CFG.get("mirror_locally")),
+            onChange=on_mirror,
+        )
+        capture_card.create_ui_element(
+            UI.Toggle,
+            label="Sync Nighty /settings toast values",
+            checked=bool(CFG.get("follow_nighty_settings", True)),
+            onChange=on_follow,
+        )
+
+        mirror_text = capture_card.create_ui_element(
+            UI.Text, content="", size="tiny", color="#94A3B8"
+        )
+
+        def mirror_summary():
+            s = STATE.get("settings") or {}
+            events = s.get("events") or {}
+            off = [k for k, v in events.items() if not v]
+            return (
+                f"Mirrored: side={s.get('side') or 'default'} | "
+                f"duration_ms={s.get('duration_ms') or 'default'} | "
+                f"disabled={', '.join(off) or 'none'}"
+            )
+
+        mirror_text.content = mirror_summary()
 
         def reload_settings():
             check_settings(force=True)
@@ -1599,84 +1582,185 @@ def ToastBridge():
                 mirror_text.content = mirror_summary()
             except Exception:
                 pass
-            tab.toast(type="SUCCESS", title="Settings", description="Re-read and sent.")
+            tab.toast("Settings Synced", "Re-read notifications.json and pushed to Beacon.", "SUCCESS")
 
-        sync_card.create_ui_element(UI.Button, label="Re-read now",
-                                    color="primary", variant="bordered",
-                                    onClick=reload_settings)
-
-        # ---- Custom Features bridge ---------------------------------------
-        cf_card = container.create_card(height="auto", width="full", gap=3)
-        cf_card.create_ui_element(UI.Text, content="Custom Features bridge",
-                                  size="base", weight="bold")
-        cf_card.create_ui_element(
-            UI.Text, size="tiny", color="#B5BAC1",
-            content=("Custom Features cannot make HTTP requests - every action it "
-                     "offers is a Discord operation. But it can send a message.\n"
-                     "Give your feature a 'Send Message' action pointing at a "
-                     "private channel, add that channel ID here, and the message "
-                     "becomes a toast on your PC."),
+        capture_card.create_ui_element(
+            UI.Button,
+            label="Re-read Nighty Settings",
+            color="primary",
+            variant="bordered",
+            onClick=reload_settings,
         )
 
-        watch_list = cf_card.create_ui_element(UI.Text, content="", size="tiny")
+        # ---- Row 2: Filters + Watched Channels ---------------------------
+        row_lists = root.create_container(type="columns", width="full", height="auto", gap=4)
 
-        def watch_summary():
-            ids = sorted(watched_ids())
-            if not ids:
-                return "Watching: no channel"
-            return "Watching:\n" + "\n".join(f"  {c}" for c in ids)
+        # Filters card
+        filter_card = row_lists.create_card(width="full", height="auto", gap=3, disallow_shrink=True)
+        filter_card.create_ui_element(UI.Text, content="Block Filters", size="base", weight="bold")
+        filter_card.create_ui_element(
+            UI.Text,
+            size="tiny",
+            color="#94A3B8",
+            content="Matches against 'title | text'. Use /toastbridge filters in Discord for quick edits.",
+        )
 
-        watch_list.content = watch_summary()
+        filter_input = filter_card.create_ui_element(
+            UI.Input,
+            label="Block pattern",
+            placeholder="Daily backup | Saved vanity invite",
+            show_clear_button=True,
+            full_width=True,
+        )
 
-        watch_draft = {"id": ""}
+        def on_regex(checked):
+            filter_cfg()["regex"] = bool(checked)
+            save_config(CFG)
 
-        def on_channel(value):
-            watch_draft["id"] = str(value or "").strip()
+        filter_card.create_ui_element(
+            UI.Toggle,
+            label="Use regular expressions",
+            checked=bool(filter_cfg().get("regex")),
+            onChange=on_regex,
+        )
 
+        filter_table = None
+
+        def build_filter_rows():
+            rules = filter_cfg().get("block") or []
+            return [
+                {"id": f"rule-{idx}", "cells": [{"text": p}, {"text": "Blocked", "color": "red"}]}
+                for idx, p in enumerate(rules)
+            ]
+
+        def refresh_filter_table():
+            if filter_table is not None:
+                try:
+                    filter_table.rows = build_filter_rows()
+                except Exception:
+                    pass
+
+        def add_filter():
+            pattern = str(filter_input.value or "").strip()
+            if not pattern:
+                filter_input.invalid = True
+                filter_input.error_message = "Enter a pattern to block."
+                return
+            filter_input.invalid = False
+            filter_input.error_message = ""
+            rules = filter_cfg().setdefault("block", [])
+            if pattern not in rules:
+                rules.append(pattern)
+                save_config(CFG)
+            filter_input.value = ""
+            refresh_filter_table()
+            tab.toast("Filter Added", f"Blocking: {pattern}", "SUCCESS")
+
+        def clear_filters():
+            filter_cfg()["block"] = []
+            save_config(CFG)
+            refresh_filter_table()
+            tab.toast("Filters Cleared", "Removed all block rules.", "INFO")
+
+        filter_btns = filter_card.create_group(type="columns", gap=2)
+        filter_btns.create_ui_element(
+            UI.Button, label="Add Rule", color="primary", onClick=add_filter
+        )
+        filter_btns.create_ui_element(
+            UI.Button, label="Clear All", color="danger", variant="bordered", onClick=clear_filters
+        )
+
+        filter_table = filter_card.create_ui_element(
+            UI.Table,
+            columns=[
+                {"type": "text", "label": "Pattern"},
+                {"type": "tag", "label": "Action"},
+            ],
+            rows=build_filter_rows(),
+            search=False,
+            items_per_page=6,
+            selectable=False,
+        )
+
+        # Watched Channels card (Custom Features)
+        cf_card = row_lists.create_card(width="full", height="auto", gap=3, disallow_shrink=True)
+        cf_card.create_ui_element(UI.Text, content="Watched Channels", size="base", weight="bold")
         cf_card.create_ui_element(
-            UI.Input, label="Channel ID", full_width=True,
+            UI.Text,
+            size="tiny",
+            color="#94A3B8",
+            content="Point a Custom Feature 'Send Message' action at a private channel and add its ID below.",
+        )
+
+        channel_input = cf_card.create_ui_element(
+            UI.Input,
+            label="Channel ID",
             placeholder="1319137168412901417",
-            show_clear_button=True, onInput=on_channel,
+            show_clear_button=True,
+            full_width=True,
         )
+
+        watch_table = None
+
+        def build_watch_rows():
+            return [
+                {"id": f"ch-{cid}", "cells": [{"text": cid}, {"text": "Watching", "color": "green"}]}
+                for cid in sorted(watched_ids())
+            ]
+
+        def refresh_watch_table():
+            if watch_table is not None:
+                try:
+                    watch_table.rows = build_watch_rows()
+                except Exception:
+                    pass
 
         def add_channel():
-            cid = watch_draft.get("id")
+            cid = str(channel_input.value or "").strip()
             if not cid.isdigit():
-                tab.toast(type="ERROR", title="Custom Features",
-                          description="A channel ID is digits only.")
+                channel_input.invalid = True
+                channel_input.error_message = "Channel IDs contain digits only."
                 return
+            channel_input.invalid = False
+            channel_input.error_message = ""
             channels = CFG.setdefault("watch_channels", [])
             if cid not in [str(c) for c in channels]:
                 channels.append(cid)
                 save_config(CFG)
                 install_listener()
-            try:
-                watch_list.content = watch_summary()
-            except Exception:
-                pass
-            tab.toast(type="SUCCESS", title="Custom Features",
-                      description=f"Watching {cid}")
+            channel_input.value = ""
+            refresh_watch_table()
+            tab.toast("Channel Watched", f"Forwarding messages from {cid}.", "SUCCESS")
 
         def clear_channels():
             CFG["watch_channels"] = []
             save_config(CFG)
             install_listener()
-            try:
-                watch_list.content = watch_summary()
-            except Exception:
-                pass
-            tab.toast(type="INFO", title="Custom Features", description="List cleared.")
+            refresh_watch_table()
+            tab.toast("Channels Cleared", "Stopped watching all channels.", "INFO")
 
-        cf_row = cf_card.create_group(type="columns", gap=2)
-        cf_row.create_ui_element(UI.Button, label="Watch channel",
-                                 color="primary", onClick=add_channel)
-        cf_row.create_ui_element(UI.Button, label="Clear all",
-                                 color="danger", variant="bordered",
-                                 onClick=clear_channels)
+        cf_btns = cf_card.create_group(type="columns", gap=2)
+        cf_btns.create_ui_element(
+            UI.Button, label="Watch Channel", color="primary", onClick=add_channel
+        )
+        cf_btns.create_ui_element(
+            UI.Button, label="Clear All", color="danger", variant="bordered", onClick=clear_channels
+        )
+
+        watch_table = cf_card.create_ui_element(
+            UI.Table,
+            columns=[
+                {"type": "text", "label": "Channel ID"},
+                {"type": "tag", "label": "Status"},
+            ],
+            rows=build_watch_rows(),
+            search=False,
+            items_per_page=6,
+            selectable=False,
+        )
 
         tab.render()
     except Exception:
-        # A broken tab must not stop the bridge from working.
         log("failed to build the tab:\n" + traceback.format_exc(), "ERROR")
 
 
