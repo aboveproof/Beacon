@@ -27,7 +27,7 @@ struct BridgeEvent {
 struct CliArgs {
     scheme: String,
     host: String,
-    port: u16,
+    port: Option<u16>,
     token: String,
     json_output: bool,
     notify_send: bool,
@@ -37,20 +37,21 @@ fn print_usage() {
     eprintln!(
         "beacon-cli - Headless client for Nighty Remote Toast\n\n\
          Usage:\n\
+           beacon-cli --url https://toast.example.com [--token <TOKEN>] [--json] [--notify-send]\n\
            beacon-cli --host <IP_OR_HOST> [--port 8787] [--scheme http|https] [--token <TOKEN>] [--json] [--notify-send]\n\n\
          Environment variables:\n\
-           BEACON_HOST, BEACON_PORT, BEACON_SCHEME, BEACON_TOKEN"
+           BEACON_URL, BEACON_HOST, BEACON_PORT, BEACON_SCHEME, BEACON_TOKEN"
     );
 }
 
 fn parse_args() -> Result<CliArgs, String> {
     let mut scheme = std::env::var("BEACON_SCHEME").unwrap_or_else(|_| "http".to_string());
     let mut host = std::env::var("BEACON_HOST").unwrap_or_default();
-    let mut port: u16 = std::env::var("BEACON_PORT")
+    let mut port: Option<u16> = std::env::var("BEACON_PORT")
         .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(8787);
+        .and_then(|v| v.parse().ok());
     let mut token = std::env::var("BEACON_TOKEN").unwrap_or_default();
+    let mut raw_url = std::env::var("BEACON_URL").unwrap_or_default();
     let mut json_output = false;
     let mut notify_send = false;
 
@@ -62,6 +63,10 @@ fn parse_args() -> Result<CliArgs, String> {
                 print_usage();
                 std::process::exit(0);
             }
+            "--url" => {
+                i += 1;
+                raw_url = args.get(i).cloned().ok_or("Missing value for --url")?;
+            }
             "--host" => {
                 i += 1;
                 host = args.get(i).cloned().ok_or("Missing value for --host")?;
@@ -69,7 +74,7 @@ fn parse_args() -> Result<CliArgs, String> {
             "--port" => {
                 i += 1;
                 let raw = args.get(i).ok_or("Missing value for --port")?;
-                port = raw.parse().map_err(|_| "Invalid --port number")?;
+                port = Some(raw.parse().map_err(|_| "Invalid --port number")?);
             }
             "--scheme" => {
                 i += 1;
@@ -86,8 +91,22 @@ fn parse_args() -> Result<CliArgs, String> {
         i += 1;
     }
 
+    if !raw_url.trim().is_empty() {
+        let parsed = Url::parse(raw_url.trim()).map_err(|_| "Invalid --url")?;
+        scheme = parsed.scheme().to_string();
+        host = parsed.host_str().ok_or("Missing host in --url")?.to_string();
+        port = parsed.port();
+    } else if host.trim().starts_with("http://") || host.trim().starts_with("https://") {
+        let parsed = Url::parse(host.trim()).map_err(|_| "Invalid --host URL")?;
+        scheme = parsed.scheme().to_string();
+        host = parsed.host_str().ok_or("Missing host")?.to_string();
+        if parsed.port().is_some() {
+            port = parsed.port();
+        }
+    }
+
     if host.trim().is_empty() {
-        return Err("Missing --host (or BEACON_HOST)".to_string());
+        return Err("Missing --url or --host (or BEACON_URL / BEACON_HOST)".to_string());
     }
 
     Ok(CliArgs {
@@ -124,7 +143,13 @@ fn build_events_url(args: &CliArgs, last_seq: u64) -> Result<Url, String> {
         raw_host.to_string()
     };
 
-    let mut url = Url::parse(&format!("{}://{}:{}/events", scheme, formatted_host, args.port))
+    let default_port = if scheme == "https" { 443 } else { 80 };
+    let authority = match args.port {
+        Some(p) if p > 0 && p != default_port => format!("{}:{}", formatted_host, p),
+        _ => formatted_host,
+    };
+
+    let mut url = Url::parse(&format!("{}://{}/events", scheme, authority))
         .map_err(|_| "Invalid bridge URL".to_string())?;
     if last_seq > 0 {
         url.query_pairs_mut()
@@ -195,8 +220,10 @@ async fn main() {
             Ok(resp) => {
                 backoff = Duration::from_secs(1);
                 eprintln!(
-                    "[beacon-cli] Connected to {}://{}:{}",
-                    args.scheme, args.host, args.port
+                    "[beacon-cli] Connected to {}",
+                    build_events_url(&args, 0)
+                        .map(|u| u.to_string())
+                        .unwrap_or_else(|_| args.host.clone())
                 );
                 let mut stream = resp.bytes_stream();
                 let mut raw_buf: Vec<u8> = Vec::with_capacity(4096);

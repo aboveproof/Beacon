@@ -24,41 +24,84 @@ interface BridgesViewProps {
   onBridgesUpdated: (b: NightyBridgeProfile[]) => void;
 }
 
+function formatBridgeEndpoint(bridge: NightyBridgeProfile): string {
+  const defaultPort = bridge.scheme === "https" ? 443 : 80;
+  const portPart =
+    bridge.port && bridge.port !== defaultPort ? `:${bridge.port}` : "";
+  return `${bridge.scheme}://${bridge.host}${portPart}/events`;
+}
+
 export function BridgesView({
   bridges,
   statuses,
   onBridgesUpdated,
 }: BridgesViewProps) {
   const [name, setName] = useState("Nighty VPS");
-  const [scheme, setScheme] = useState<"http" | "https">("http");
+  const [scheme, setScheme] = useState<"http" | "https">("https");
   const [host, setHost] = useState("");
-  const [port, setPort] = useState("8787");
+  const [port, setPort] = useState("");
   const [token, setToken] = useState("");
   const [healthMap, setHealthMap] = useState<Record<string, BridgeHealthResult>>({});
   const [testingId, setTestingId] = useState<string | null>(null);
   const [copiedScript, setCopiedScript] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  const handleHostInput = (val: string) => {
+    setHost(val);
+    const trimmed = val.trim();
+    if (/^https?:\/\//i.test(trimmed)) {
+      try {
+        const u = new URL(trimmed);
+        if (u.protocol === "https:") {
+          setScheme("https");
+          setPort(u.port || "");
+        } else if (u.protocol === "http:") {
+          setScheme("http");
+          setPort(u.port || "");
+        }
+      } catch {
+        // User still typing URL
+      }
+    }
+  };
+
+  const handleSchemeChange = (next: "http" | "https") => {
+    setScheme(next);
+    if (next === "https" && port === "8787") {
+      setPort("");
+    }
+  };
+
   const addBridge = async () => {
     const rawHost = host.trim();
     if (!rawHost) return;
     let cleanHost = rawHost;
-    let parsedPort = Math.max(1, Math.min(65535, Number(port) || 8787));
     let parsedScheme = scheme;
+    let parsedPort: number | null = port.trim()
+      ? Math.max(1, Math.min(65535, Number(port) || 8787))
+      : null;
+
     try {
-      const candidate = /^https?:\/\//i.test(rawHost)
-        ? rawHost
-        : `${scheme}://${rawHost}`;
+      const hasProto = /^https?:\/\//i.test(rawHost);
+      const candidate = hasProto ? rawHost : `${scheme}://${rawHost}`;
       const u = new URL(candidate);
       cleanHost = u.hostname;
+      if (hasProto) {
+        parsedScheme = u.protocol === "https:" ? "https" : "http";
+      }
       if (u.port) {
         const p = Number(u.port);
         if (p >= 1 && p <= 65535) parsedPort = p;
+      } else if (hasProto) {
+        parsedPort = null;
       }
-      if (u.protocol === "https:") parsedScheme = "https";
-      else if (u.protocol === "http:") parsedScheme = "http";
     } catch {
       cleanHost = rawHost.replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+    }
+
+    const defaultPort = parsedScheme === "https" ? 443 : 80;
+    if (parsedPort === defaultPort) {
+      parsedPort = null;
     }
 
     const next: NightyBridgeProfile[] = [
@@ -76,6 +119,7 @@ export function BridgesView({
     const saved = await invoke<NightyBridgeProfile[]>("save_bridges", { bridges: next });
     onBridgesUpdated(saved);
     setHost("");
+    setPort("");
     setToken("");
   };
 
@@ -108,7 +152,7 @@ export function BridgesView({
       await invoke("send_bridge_notify", {
         profile,
         title: "Beacon Remote Test",
-        text: `Round-trip check from ${profile.name} (${profile.host}:${profile.port}).`,
+        text: `Round-trip check from ${profile.name} (${profile.host}).`,
         kind: "SUCCESS",
       });
       setFeedback(`Sent test notification to ${profile.name}.`);
@@ -218,7 +262,7 @@ export function BridgesView({
                           )}
                         </div>
                         <div className="text-xs font-mono text-zinc-500 mt-0.5">
-                          {bridge.scheme}://{bridge.host}:{bridge.port}/events
+                          {formatBridgeEndpoint(bridge)}
                         </div>
                       </div>
 
@@ -319,25 +363,25 @@ export function BridgesView({
               />
               <select
                 value={scheme}
-                onChange={(e) => setScheme(e.target.value as "http" | "https")}
+                onChange={(e) => handleSchemeChange(e.target.value as "http" | "https")}
                 className="sm:col-span-2 px-2 py-1.5 rounded-lg bg-[#111726] border border-white/[0.08] text-xs text-zinc-200 font-mono focus:outline-none focus:border-[#40A0C6]/60"
               >
-                <option value="http">http</option>
                 <option value="https">https</option>
+                <option value="http">http</option>
               </select>
               <input
                 type="text"
                 value={host}
-                onChange={(e) => setHost(e.target.value)}
-                placeholder="VPS IP or hostname"
+                onChange={(e) => handleHostInput(e.target.value)}
+                placeholder="https://toast.example.com or VPS IP"
                 className="sm:col-span-5 px-2.5 py-1.5 rounded-lg bg-[#111726] border border-white/[0.08] text-xs text-zinc-100 font-mono placeholder:text-zinc-500 focus:outline-none focus:border-[#40A0C6]/60"
               />
               <input
                 type="number"
                 value={port}
                 onChange={(e) => setPort(e.target.value)}
-                placeholder="8787"
-                className="sm:col-span-2 px-2.5 py-1.5 rounded-lg bg-[#111726] border border-white/[0.08] text-xs text-zinc-100 font-mono focus:outline-none focus:border-[#40A0C6]/60"
+                placeholder={scheme === "https" ? "443 (auto)" : "8787"}
+                className="sm:col-span-2 px-2.5 py-1.5 rounded-lg bg-[#111726] border border-white/[0.08] text-xs text-zinc-100 font-mono placeholder:text-zinc-500 focus:outline-none focus:border-[#40A0C6]/60"
               />
             </div>
 

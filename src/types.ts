@@ -7,7 +7,7 @@ export interface NightyBridgeProfile {
   name: string;
   scheme: "http" | "https";
   host: string;
-  port: number;
+  port?: number | null;
   token: string;
   enabled: boolean;
 }

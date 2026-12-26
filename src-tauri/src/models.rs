@@ -8,7 +8,8 @@ pub struct NightyBridgeProfile {
     /// "http" | "https"
     pub scheme: String,
     pub host: String,
-    pub port: u16,
+    #[serde(default)]
+    pub port: Option<u16>,
     pub token: String,
     pub enabled: bool,
 }

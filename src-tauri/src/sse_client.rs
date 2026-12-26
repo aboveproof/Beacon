@@ -53,6 +53,19 @@ struct RawBridgeEvent {
     follow: Option<bool>,
 }
 
+fn format_reqwest_error(e: reqwest::Error) -> String {
+    if e.is_timeout() {
+        return "Request timed out".to_string();
+    }
+    if e.is_connect() {
+        if let Some(src) = std::error::Error::source(&e) {
+            return format!("Connection failed: {}", src);
+        }
+        return "Connection failed".to_string();
+    }
+    e.without_url().to_string()
+}
+
 fn build_bridge_url(profile: &NightyBridgeProfile, path: &str) -> Result<Url, String> {
     let scheme = if profile.scheme.eq_ignore_ascii_case("https") {
         "https"
@@ -75,7 +88,13 @@ fn build_bridge_url(profile: &NightyBridgeProfile, path: &str) -> Result<Url, St
         raw_host.to_string()
     };
 
-    let mut url = Url::parse(&format!("{}://{}:{}", scheme, formatted_host, profile.port))
+    let default_port = if scheme == "https" { 443 } else { 80 };
+    let authority = match profile.port {
+        Some(p) if p > 0 && p != default_port => format!("{}:{}", formatted_host, p),
+        _ => formatted_host,
+    };
+
+    let mut url = Url::parse(&format!("{}://{}", scheme, authority))
         .map_err(|_| "Invalid bridge host or port".to_string())?;
     url.set_path(path);
     Ok(url)
@@ -372,7 +391,7 @@ async fn spawn_bridge_worker(
                                     }
                                 }
                                 Ok(Some(Err(e))) => {
-                                    break Some(e.without_url().to_string());
+                                    break Some(format_reqwest_error(e));
                                 }
                                 Ok(None) => {
                                     break Some("Stream closed by bridge".to_string());
@@ -404,7 +423,7 @@ async fn spawn_bridge_worker(
                         &profile.id,
                         "offline",
                         last_seq,
-                        Some(e.without_url().to_string()),
+                        Some(format_reqwest_error(e)),
                         false,
                     )
                     .await;
@@ -569,7 +588,7 @@ pub async fn check_bridge_health(profile: &NightyBridgeProfile) -> BridgeHealthR
             service: None,
             clients: None,
             seq: None,
-            error: Some(e.without_url().to_string()),
+            error: Some(format_reqwest_error(e)),
         },
     }
 }
@@ -593,7 +612,7 @@ pub async fn post_bridge_test(
         }))
         .send()
         .await
-        .map_err(|e| e.without_url().to_string())?;
+        .map_err(|e| format_reqwest_error(e))?;
 
     if resp.status().is_success() {
         Ok(())
