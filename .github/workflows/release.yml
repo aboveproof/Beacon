@@ -1,0 +1,190 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-beacon
+  cancel-in-progress: true
+
+jobs:
+  prepare-release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+      version: ${{ steps.meta.outputs.version }}
+      release_title: ${{ steps.meta.outputs.release_title }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build release notes and create or update GitHub Release
+        id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid semver version: $VERSION"
+            exit 1
+          fi
+          MAJOR=$(echo "$VERSION" | cut -d. -f1)
+          TAG="v${VERSION}"
+          if [ "$MAJOR" -lt 1 ]; then
+            TITLE="Beacon v${VERSION} (Beta)"
+            STAGE_LINE="> **Beta build:** Releases below \`v1.0.0\` are beta builds. Report issues at [aboveproof/Beacon](https://github.com/aboveproof/Beacon/issues)."
+          else
+            TITLE="Beacon v${VERSION}"
+            STAGE_LINE=""
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "release_title=${TITLE}" >> "$GITHUB_OUTPUT"
+
+          PREV_TAG=$(git tag --sort=-v:refname | grep -v "^${TAG}$" | head -n 1 || true)
+          if [ -n "$PREV_TAG" ]; then
+            LOG_RANGE="${PREV_TAG}..HEAD"
+            COMPARE_LINE="Full diff: [\`${PREV_TAG}...${TAG}\`](https://github.com/aboveproof/Beacon/compare/${PREV_TAG}...${TAG})"
+          else
+            LOG_RANGE="HEAD"
+            COMPARE_LINE=""
+          fi
+
+          RAW_COMMITS=$(git log "${LOG_RANGE}" --no-merges --pretty=format:"- %s (\`%h\`)" -n 40)
+          if [ -z "$RAW_COMMITS" ]; then
+            RAW_COMMITS="- Build installers from commit \`$(git rev-parse --short HEAD)\`"
+          fi
+
+          cat <<EOF > release-notes.md
+          ## ${TITLE}
+
+          ${STAGE_LINE}
+
+          Desktop notification client for Nighty Remote Toast on Windows, Linux, and macOS. Connects to \`nighty_toast_bridge.py\` over SSE, renders Nighty-style desktop toasts, and opens Discord messages on click.
+
+          ### Changes
+          ${RAW_COMMITS}
+
+          ${COMPARE_LINE}
+
+          ### Downloads
+          | Platform | File | Notes |
+          | :--- | :--- | :--- |
+          | **Windows x64** | \`Beacon_${VERSION}_x64-setup.exe\` | NSIS installer with WebView2 support. |
+          | **Linux x64** | \`Beacon_${VERSION}_amd64.AppImage\`, \`.deb\` | Portable AppImage and Debian package. |
+          | **macOS** | \`Beacon_${VERSION}_*.dmg\` | Drag \`Beacon.app\` into Applications. |
+          | **Nighty Script** | \`nighty_toast_bridge.py\` | Copy into \`data/scripts\` on your Nighty VPS or \`nighty-linux-headless\` host. |
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "${TITLE}" --notes-file release-notes.md
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "${TITLE}" --notes-file release-notes.md
+          fi
+
+  publish-tauri:
+    needs: prepare-release
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: "--bundles nsis"
+          - platform: ubuntu-22.04
+            args: "--bundles appimage,deb"
+          - platform: macos-latest
+            args: "--bundles dmg"
+
+    runs-on: ${{ matrix.platform }}
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          shared-key: beacon-release
+          cache-on-failure: true
+
+      - name: Install Linux Tauri dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build and attach installers to release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ needs.prepare-release.outputs.tag_name }}
+          releaseName: ${{ needs.prepare-release.outputs.release_title }}
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
+
+  publish-checksums:
+    needs: [prepare-release, publish-tauri]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Upload bridge script and compute SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare-release.outputs.tag_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh release upload "$TAG" bridge/nighty_toast_bridge.py --repo "$REPO" --clobber
+
+          mkdir -p dist-assets
+          gh release download "$TAG" --repo "$REPO" -D dist-assets --clobber
+          rm -f dist-assets/SHA256SUMS.txt
+          cd dist-assets
+          if [ -z "$(ls -A .)" ]; then
+            echo "No release assets found to hash"
+            exit 0
+          fi
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$TAG" SHA256SUMS.txt --repo "$REPO" --clobber
+
+          EXISTING_BODY=$(gh release view "$TAG" --repo "$REPO" --json body -q .body | sed '/### Verification (SHA-256)/,$d')
+          {
+            printf "%s\n\n" "$EXISTING_BODY"
+            echo "### Verification (SHA-256)"
+            echo "<details>"
+            echo "<summary>View release SHA-256 checksums</summary>"
+            echo ""
+            echo "\`\`\`text"
+            cat SHA256SUMS.txt
+            echo "\`\`\`"
+            echo "</details>"
+          } > ../updated-notes.md
+          gh release edit "$TAG" --repo "$REPO" --notes-file ../updated-notes.md
